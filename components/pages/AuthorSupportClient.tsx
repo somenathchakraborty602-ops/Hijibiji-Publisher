@@ -6,7 +6,9 @@ import {
   BookOpenCheck,
   Megaphone,
   Award,
+  FileCheck2,
   ShieldCheck,
+  Sparkles,
   UploadCloud,
   FileText,
   CheckCircle2,
@@ -23,6 +25,7 @@ import {
   Printer,
   CalendarClock,
   X,
+  Search,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
@@ -99,25 +102,6 @@ function generateSubmissionCode(): string {
   return `HJB-ASP-${digits}`;
 }
 
-function formatDateBn(isoDate?: string): string {
-  if (!isoDate) {
-    const d = new Date();
-    d.setDate(d.getDate() + 90);
-    return d.toLocaleDateString('bn-IN', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-  }
-  const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString('bn-IN', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
 export default function AuthorSupportClient() {
   // Form fields
   const [authorName, setAuthorName] = useState('');
@@ -145,6 +129,12 @@ export default function AuthorSupportClient() {
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [confirmingPaid, setConfirmingPaid] = useState(false);
   const [receipt, setReceipt] = useState<SubmissionRecord | null>(null);
+
+  // Paid submission lookup / re-upload recovery state
+  const [showRecoveryBox, setShowRecoveryBox] = useState(false);
+  const [recoveryQuery, setRecoveryQuery] = useState('');
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   // UI Helpers
   const [activePolicy, setActivePolicy] = useState<PolicyType>(null);
@@ -318,13 +308,83 @@ export default function AuthorSupportClient() {
     }
   };
 
-  const openCashfreeCheckout = async (paymentSessionId: string) => {
+  const markSubmissionAsPaid = async (
+    record: SubmissionRecord,
+    cashfreeOrderId?: string | null,
+    explicitTxId?: string | null
+  ): Promise<SubmissionRecord> => {
+    const txId =
+      explicitTxId ||
+      cashfreeOrderId ||
+      record.transaction_id ||
+      `CF-${record.submission_code}-${Date.now().toString().slice(-6)}`;
+
+    const { data: updated, error } = await supabase
+      .from('author_submissions')
+      .update({
+        payment_status: 'Paid',
+        transaction_id: txId,
+      })
+      .eq('id', record.id)
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    return (
+      (updated as SubmissionRecord) || {
+        ...record,
+        payment_status: 'Paid',
+        transaction_id: txId,
+      }
+    );
+  };
+
+  const openCashfreeCheckout = async (
+    paymentSessionId: string,
+    record?: SubmissionRecord,
+    cashfreeOrderId?: string
+  ) => {
     const CashfreeFactory = await ensureCashfreeSdkLoaded();
     const cashfree = CashfreeFactory({ mode: 'production' });
-    cashfree.checkout({
+
+    const result = await cashfree.checkout({
       paymentSessionId,
-      redirectTarget: '_blank',
+      redirectTarget: '_modal',
     });
+
+    // If Cashfree redirects for UPI/NetBanking, return_url will handle landing back on Step 2
+    if (result?.redirect) {
+      return { status: 'redirect' as const, result };
+    }
+
+    // If checkout resolves with paymentDetails or without error, automatically mark Paid & open Step 2
+    if ((result?.paymentDetails || !result?.error) && record) {
+      const paymentDetails = result?.paymentDetails as Record<string, any> | undefined;
+      const detectedTxId =
+        paymentDetails?.cf_payment_id ||
+        paymentDetails?.paymentId ||
+        paymentDetails?.transactionId ||
+        cashfreeOrderId ||
+        null;
+
+      const paidRecord = await markSubmissionAsPaid(
+        record,
+        cashfreeOrderId,
+        detectedTxId ? String(detectedTxId) : null
+      );
+
+      setReceipt(paidRecord);
+      setPendingSession(null);
+      setFormError(null);
+      setStatusMessage(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return { status: 'paid' as const, result };
+    }
+
+    return { status: 'closed_or_error' as const, result };
   };
 
   const handleConfirmPaymentComplete = async () => {
@@ -333,30 +393,10 @@ export default function AuthorSupportClient() {
     setFormError(null);
 
     try {
-      const txId =
-        pendingSession.cashfreeOrderId ||
-        `CF-${pendingSession.record.submission_code}-${Date.now().toString().slice(-6)}`;
-
-      const { data: updated, error } = await supabase
-        .from('author_submissions')
-        .update({
-          payment_status: 'Paid',
-          transaction_id: txId,
-        })
-        .eq('id', pendingSession.record.id)
-        .select('*')
-        .maybeSingle();
-
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      const finalRecord: SubmissionRecord = (updated as SubmissionRecord) || {
-        ...pendingSession.record,
-        payment_status: 'Paid',
-        transaction_id: txId,
-      };
-
+      const finalRecord = await markSubmissionAsPaid(
+        pendingSession.record,
+        pendingSession.cashfreeOrderId
+      );
       setReceipt(finalRecord);
       setPendingSession(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -366,6 +406,111 @@ export default function AuthorSupportClient() {
       );
     } finally {
       setConfirmingPaid(false);
+    }
+  };
+
+  const handleReopenCashfreeModal = async () => {
+    if (!pendingSession) return;
+    setFormError(null);
+    setConfirmingPaid(true);
+    try {
+      const outcome = await openCashfreeCheckout(
+        pendingSession.paymentSessionId,
+        pendingSession.record,
+        pendingSession.cashfreeOrderId
+      );
+      if (outcome.status === 'closed_or_error' && outcome.result?.error?.message) {
+        setFormError(
+          'পেমেন্ট পপ-আপ বন্ধ করা হয়েছে। যদি UPI QR দিয়ে পেমেন্ট ইতিমধ্যে সম্পন্ন হয়ে থাকে, তবে নিচের "পেমেন্ট সম্পন্ন হয়েছে? পাণ্ডুলিপি আপলোড করুন" বাটনে ক্লিক করুন।'
+        );
+      }
+    } catch (err: any) {
+      setFormError(
+        err?.message || 'ক্যাশফ্রি পেমেন্ট পপ-আপ খুলতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+      );
+    } finally {
+      setConfirmingPaid(false);
+    }
+  };
+
+  const handleRecoveryLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryError(null);
+    const raw = recoveryQuery.trim();
+    if (!raw) {
+      setRecoveryError('অনুগ্রহ করে আপনার Submission ID (যেমন: HJB-ASP-XXXX) অথবা ১০ সংখ্যার WhatsApp নম্বর দিন।');
+      return;
+    }
+
+    setRecoveryLoading(true);
+    try {
+      const cleanDigits = raw.replace(/\D/g, '');
+      const isCodeLookup = /hjb/i.test(raw) || raw.includes('-');
+
+      let matchedRecords: SubmissionRecord[] = [];
+      if (isCodeLookup) {
+        const { data, error } = await supabase
+          .from('author_submissions')
+          .select('*')
+          .ilike('submission_code', raw.toUpperCase())
+          .order('created_at', { ascending: false })
+          .limit(5);
+        if (error) throw error;
+        matchedRecords = (data || []) as SubmissionRecord[];
+      } else if (cleanDigits.length >= 10) {
+        const tenDigitPhone = cleanDigits.slice(-10);
+        const { data, error } = await supabase
+          .from('author_submissions')
+          .select('*')
+          .eq('whatsapp', tenDigitPhone)
+          .order('created_at', { ascending: false })
+          .limit(10);
+        if (error) throw error;
+        matchedRecords = (data || []) as SubmissionRecord[];
+      } else {
+        const { data, error } = await supabase
+          .from('author_submissions')
+          .select('*')
+          .ilike('submission_code', `%${raw.toUpperCase()}%`)
+          .order('created_at', { ascending: false })
+          .limit(5);
+        if (error) throw error;
+        matchedRecords = (data || []) as SubmissionRecord[];
+      }
+
+      if (matchedRecords.length === 0) {
+        setRecoveryError(
+          'এই Submission ID বা WhatsApp নম্বরে কোনো আবেদন পাওয়া যায়নি। দয়া করে সঠিক তথ্য দিয়ে আবার চেষ্টা করুন।'
+        );
+        return;
+      }
+
+      const paidRecords = matchedRecords.filter(
+        (r) => (r.payment_status || '').trim().toLowerCase() === 'paid'
+      );
+
+      if (paidRecords.length === 0) {
+        setRecoveryError(
+          'এই আবেদনটির ₹৫০০ পেমেন্ট এখনো পরিশোধিত (Paid) হিসেবে নথিভুক্ত হয়নি। পেমেন্ট সম্পন্ন করে আবার চেষ্টা করুন।'
+        );
+        return;
+      }
+
+      // Prioritize a Paid record whose manuscript file has not been uploaded yet
+      const targetRecord =
+        paidRecords.find((r) => !r.file_url || !r.file_url.trim()) || paidRecords[0];
+
+      setReceipt(targetRecord);
+      setPendingSession(null);
+      setShowRecoveryBox(false);
+      setRecoveryQuery('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: any) {
+      setRecoveryError(
+        err?.message || 'আবেদন খুঁজতে সমস্যা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'
+      );
+    } finally {
+      setRecoveryLoading(false);
     }
   };
 
@@ -433,12 +578,14 @@ export default function AuthorSupportClient() {
 
       // 3. Create Cashfree v3 payment session for ₹500 via /api/create-cashfree-order
       setStatusMessage('₹৫০০ মূল্যায়ন ফি-এর জন্য ক্যাশফ্রি পেমেন্ট সেশন তৈরি হচ্ছে...');
+      const returnUrl = `${window.location.origin}/author-support?submission_code=${submissionCode}`;
       const cfPayload = {
         order_id: submissionCode,
         order_amount: EVALUATION_FEE,
         customer_name: authorName.trim(),
         customer_phone: cleanWhatsapp,
         customer_email: email.trim(),
+        return_url: returnUrl,
       };
 
       let resData: any = null;
@@ -482,17 +629,30 @@ export default function AuthorSupportClient() {
 
       const cfOrderId = String(resData.order_id || submissionCode);
 
-      // 4. Open Cashfree v3 Checkout in new tab
-      setStatusMessage('নতুন ট্যাবে ক্যাশফ্রি পেমেন্ট গেটওয়ে খোলা হচ্ছে...');
-      await openCashfreeCheckout(resData.payment_session_id);
-
+      // Save pending session right before opening modal so fallback controls are always ready
       setPendingSession({
         record: submissionRecord,
         paymentSessionId: resData.payment_session_id,
         cashfreeOrderId: cfOrderId,
       });
+
+      // 4. Open Cashfree v3 Checkout inside a same-page modal and await completion
+      setStatusMessage('ক্যাশফ্রি পেমেন্ট পপ-আপ খোলা হচ্ছে...');
+      const outcome = await openCashfreeCheckout(
+        resData.payment_session_id,
+        submissionRecord,
+        cfOrderId
+      );
+
       setStatusMessage(null);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (outcome.status === 'closed_or_error') {
+        if (outcome.result?.error?.message) {
+          setFormError(
+            'পেমেন্ট পপ-আপ বন্ধ করা হয়েছে। যদি UPI QR দিয়ে পেমেন্ট সম্পন্ন হয়ে থাকে, তবে উপরের "পেমেন্ট সম্পন্ন হয়েছে? পাণ্ডুলিপি আপলোড করুন" বাটনে ক্লিক করুন।'
+          );
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (err: any) {
       console.error('Author submission error:', err);
       setFormError(
@@ -507,31 +667,45 @@ export default function AuthorSupportClient() {
   const programTermsCards = [
     {
       num: '০১',
-      title: 'বিনা খরচে প্রকাশনা',
-      subtitle: 'Zero-Cost Publishing',
-      desc: 'সম্পাদকীয় মূল্যায়নে নির্বাচিত মৌলিক পাণ্ডুলিপিগুলো হিজিবিজি পাবলিশার্স-এর সম্পূর্ণ নিজস্ব খরচে মুদ্রণ ও প্রকাশ করা হবে।',
+      title: 'বই ছাপানো ও ISBN ফ্রি',
+      subtitle: 'Zero Publishing & ISBN Cost',
+      desc: 'বই প্রকাশনা, কভার ডিজাইন, পেজ সেটিং, ISBN রেজিস্ট্রেশন বা প্রিন্টিংয়ের জন্য লেখকের কাছ থেকে কোনো প্রকাশনা মূল্য নেওয়া হয় না।',
       icon: BookOpenCheck,
     },
     {
       num: '০২',
-      title: '৩০ দিনের প্রমোশন ও আলাদা ওয়েব পেজ',
-      subtitle: 'Dedicated Sales Page & Campaign',
-      desc: 'প্রকাশিত প্রতিটি বইয়ের জন্য নিজস্ব ডেডিকেটেড সেলস ওয়েব পেজ তৈরি এবং পাঠকদের কাছে পৌঁছে দিতে ৩০ দিনের বিশেষ প্রমোশনাল ক্যাম্পেইন।',
+      title: '৯০ দিনের লঞ্চ ক্যাম্পেইন ও প্রমোশন',
+      subtitle: 'Dedicated Web Page & Print-on-Demand',
+      desc: 'আপনার পাণ্ডুলিপিটি এডিটোরিয়াল বোর্ডের মাধ্যমে মূল্যায়ন ও প্রয়োজনীয় পরিমার্জন করে আমরা ৩০ দিনের একটি পূর্ণাঙ্গ প্রমোশন চালাব। প্রচারের সুবিধার্থে আপনার বইয়ের জন্য একটি ডেডিকেটেড ওয়েব পেজ তৈরি করা হবে এবং পাঠকের চাহিদা (Pre-booking/Demand) অনুযায়ী বই ছাপানো হবে।',
       icon: Megaphone,
     },
     {
       num: '০৩',
-      title: 'লেখক সম্মানী ও সুবিধা',
-      subtitle: 'Author Royalty & Copies',
-      desc: 'লেখক পাবেন ২ কপি সৌজন্য সংখ্যা, অতিরিক্ত কপি সংগ্রহের ক্ষেত্রে ৩০% বিশেষ লেখক ছাড় এবং প্রতিটি বই বিক্রয়ে ১০% রয়্যালটি।',
+      title: 'লেখকের প্রাপ্য ও রয়্যালটি',
+      subtitle: 'Author Copies & 10% Royalty',
+      desc: 'বই প্রকাশিত হলে আপনি ২টি সৌজন্য কপি পাবেন, অতিরিক্ত কপিতে ৩০% ছাড় এবং বই বিক্রির লভ্যাংশের ১০% রয়্যালটি পাবেন।',
       icon: Award,
     },
     {
       num: '০৪',
-      title: '₹৫০০ মূল্যায়ন ফি ও ৯০ দিনের রিফান্ড গ্যারান্টি',
-      subtitle: '90-Day Evaluation Guarantee',
-      desc: 'এককালীন ₹৫০০ সম্পাদকীয় মূল্যায়ন ফি প্রযোজ্য। জমা দেওয়ার ৯০ দিনের মধ্যে লিখিত ফিডব্যাক বা চূড়ান্ত সিদ্ধান্ত না দিতে পারলে ১০০% ফি রিফান্ড।',
+      title: 'লঞ্চ ও এডিটোরিয়াল সেটআপ',
+      subtitle: 'Editorial Review & Proof Checking',
+      desc: 'এডিটোরিয়াল রিভিউ এবং প্রোফেশনাল প্রুফ চেকিং করা হবে। বইয়ের ডেডিকেটেড ওয়েব পেজ তৈরি করা হবে এবং আপনার বইয়ের প্রচার শুরু করা হবে।',
+      icon: FileCheck2,
+    },
+    {
+      num: '০৫',
+      title: 'এককালীন ₹৫০০ ও ৩০ দিনের রিফান্ড গ্যারান্টি',
+      subtitle: 'No Hidden Charges · 100% Refundable',
+      desc: 'এককালীন ₹৫০০ প্রযোজ্য (এরপর আর কোনো লুকানো খরচ নেই)। আপনার পাণ্ডুলিপি মূল্যায়নের পর কোনো কারণে যদি ৩০ দিনের মধ্যে অনলাইন প্রমোশন শুরু করা না হয়, তবে পুরো টাকাটাই ফেরতযোগ্য।',
       icon: ShieldCheck,
+    },
+    {
+      num: '০৬',
+      title: 'আমাদের সম্পাদকীয় দৃষ্টিভঙ্গি',
+      subtitle: 'Reader-Ready Enhancement',
+      desc: "আমাদের মূল্যায়নের উদ্দেশ্য কোনো লেখাকে 'যোগ্য' বা 'অযোগ্য' বলে বিচার করা নয়; বরং আপনার পাণ্ডুলিপিটিকে আরও পাঠযোগ্য করে তুলে সঠিক পাঠকের কাছে পৌঁছে দেওয়া।",
+      icon: Sparkles,
     },
   ];
 
@@ -556,7 +730,7 @@ export default function AuthorSupportClient() {
             <span>হোমপেজে ফিরে যান</span>
           </Link>
           <span className="text-xs text-stone-500 hidden sm:inline">
-            হিজিবিজি পাবলিশার্স · Author Support Program
+            হিজিবিজি পাবলিশার্স · Author Launch & Support Program
           </span>
         </div>
 
@@ -571,13 +745,13 @@ export default function AuthorSupportClient() {
           />
           <div className="relative z-10 max-w-3xl space-y-3">
             <p className="text-xs sm:text-sm font-semibold text-amber-300 tracking-wide">
-              হিজিবিজি পাবলিশার্স · লেখক সহায়তা কর্মসূচি (Author Support Program)
+              হিজিবিজি পাবলিশার্স · Author Launch & Support Program
             </p>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-serif-bn leading-tight [text-wrap:balance]">
               আপনার মৌলিক পাণ্ডুলিপি পৌঁছে যাক বইপ্রেমী পাঠকের হাতে
             </h1>
             <p className="text-sm sm:text-base text-emerald-100/90 leading-relaxed max-w-2xl">
-              নতুন ও প্রতিভাবান বাংলা লেখকদের পাশে দাঁড়াতে আমাদের বিশেষ উদ্যোগ। নিচে কর্মসূচির ৪টি স্পষ্ট শর্তাবলী পড়ে আপনার পাণ্ডুলিপি জমা দিন।
+              নতুন ও প্রতিভাবান বাংলা লেখকদের পাশে দাঁড়াতে আমাদের বিশেষ উদ্যোগ। নিচে কর্মসূচির ৬টি স্পষ্ট নিয়মাবলী পড়ে আপনার পাণ্ডুলিপি জমা দিন।
             </p>
           </div>
         </section>
@@ -729,7 +903,7 @@ export default function AuthorSupportClient() {
                   আপনার পাণ্ডুলিপি সফলভাবে জমা হয়েছে!
                 </h2>
                 <p className="text-xs sm:text-sm text-emerald-100">
-                  হিজিবিজি পাবলিশার্স Author Support Program — অফিসিয়াল কনফার্মেশন রসিদ
+                  হিজিবিজি পাবলিশার্স Author Launch & Support Program — অফিসিয়াল কনফার্মেশন রসিদ
                 </p>
               </div>
 
@@ -791,19 +965,15 @@ export default function AuthorSupportClient() {
                   <span>মৌলিকত্ব ও কপিরাইট ঘোষণাপত্র গৃহীত হয়েছে</span>
                 </div>
 
-                {/* 90-Day Guarantee Box */}
+                {/* 30-Day Promotion & Refund Guarantee Box */}
                 <div className="rounded-2xl bg-gradient-to-br from-amber-50 to-emerald-50/60 border border-amber-200 p-4 sm:p-5 flex items-start gap-3">
                   <CalendarClock className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" />
                   <div className="space-y-1 text-xs sm:text-sm text-stone-700 leading-relaxed">
                     <p className="font-bold text-emerald-950">
-                      ৯০ দিনের সম্পাদকীয় মূল্যায়ন ও ১০০% রিফান্ড গ্যারান্টি
+                      ৩০ দিনের অনলাইন প্রমোশন শুরু ও ১০০% রিফান্ড গ্যারান্টি
                     </p>
                     <p>
-                      আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে।{' '}
-                      <strong className="text-stone-900">
-                        {formatDateBn(receipt.refund_deadline)}
-                      </strong>{' '}
-                      তারিখের মধ্যে মূল্যায়ন রিপোর্ট বা প্রকাশনা সিদ্ধান্ত না জানালে আপনার ₹৫০০ সম্পূর্ণ ফেরত দেওয়া হবে।
+                      আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে। মূল্যায়নের পর কোনো কারণে যদি ৩০ দিনের মধ্যে আপনার বইয়ের অনলাইন প্রমোশন শুরু করা না হয়, তবে আপনার পরিশোধিত ₹৫০০ সম্পূর্ণ ফেরত দেওয়া হবে।
                     </p>
                   </div>
                 </div>
@@ -831,23 +1001,23 @@ export default function AuthorSupportClient() {
           )
         ) : (
           <>
-            {/* 1. TOP PROGRAM TERMS SECTION (4 Clean Cards) */}
+            {/* 1. TOP PROGRAM TERMS SECTION (6 Clean Cards) */}
             <section className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-                <div>
+                <div className="max-w-3xl">
                   <h2 className="text-xl sm:text-2xl font-bold font-serif-bn text-stone-900">
-                    Author Support কর্মসূচির ৪টি মূল শর্তাবলী
+                    Author Launch & Support Program-এর ৬টি মূল নিয়মাবলী
                   </h2>
-                  <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
-                    পাণ্ডুলিপি জমা দেওয়ার আগে সমস্ত সুবিধা ও মূল্যায়ন নীতিমালা ভালোভাবে পড়ে নিন
+                  <p className="text-xs sm:text-sm text-stone-600 mt-1 leading-relaxed">
+                    আমাদের মূল্যায়নের উদ্দেশ্য কোনো লেখাকে &apos;যোগ্য&apos; বা &apos;অযোগ্য&apos; বলে বিচার করা নয়; বরং আপনার পাণ্ডুলিপিটিকে আরও পাঠযোগ্য করে তুলে সঠিক পাঠকের কাছে পৌঁছে দেওয়া।
                   </p>
                 </div>
-                <span className="text-xs font-semibold text-emerald-800 tabular-nums">
+                <span className="text-xs font-semibold text-emerald-800 tabular-nums shrink-0">
                   এককালীন মূল্যায়ন ফি: ₹৫০০
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
                 {programTermsCards.map((card) => {
                   const IconComp = card.icon;
                   return (
@@ -894,7 +1064,7 @@ export default function AuthorSupportClient() {
                       Submission ID: <span className="font-mono text-emerald-900">{pendingSession.record.submission_code}</span>
                     </h3>
                     <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                      আপনার আবেদন <strong>&ldquo;{pendingSession.record.manuscript_title}&rdquo;</strong> নিবন্ধিত হয়েছে (Status: Pending)। নতুন ট্যাবে খোলা ক্যাশফ্রি পেমেন্ট গেটওয়েতে ₹৫০০ পেমেন্ট সম্পন্ন করে নিচের বোতামে ক্লিক করুন — পরবর্তী ধাপে আপনার পাণ্ডুলিপি (.doc / .docx) আপলোড করতে পারবেন।
+                      আপনার আবেদন <strong>&ldquo;{pendingSession.record.manuscript_title}&rdquo;</strong> নিবন্ধিত হয়েছে (Status: Pending)। ক্যাশফ্রি পেমেন্ট সম্পন্ন হলে পাণ্ডুলিপি আপলোড স্ক্রিন স্বয়ংক্রিয়ভাবে খুলে যাবে। যদি UPI QR দিয়ে পেমেন্ট করার পর পপ-আপ বন্ধ হয়ে গিয়ে থাকে, তবে নিচের বাটনে ক্লিক করুন।
                     </p>
                   </div>
                   <button
@@ -917,11 +1087,12 @@ export default function AuthorSupportClient() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => openCashfreeCheckout(pendingSession.paymentSessionId)}
-                    className="py-3 px-4 rounded-2xl border border-emerald-800/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={confirmingPaid}
+                    onClick={handleReopenCashfreeModal}
+                    className="py-3 px-4 rounded-2xl border border-emerald-800/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     <ExternalLink className="w-4 h-4" />
-                    <span>ক্যাশফ্রি পেমেন্ট ট্যাব পুনরায় খুলুন</span>
+                    <span>ক্যাশফ্রি পেমেন্ট পপ-আপ পুনরায় খুলুন</span>
                   </button>
                   <button
                     type="button"
@@ -933,7 +1104,7 @@ export default function AuthorSupportClient() {
                     <span>
                       {confirmingPaid
                         ? 'যাচাই হচ্ছে...'
-                        : 'পেমেন্ট সম্পন্ন — পাণ্ডুলিপি আপলোড করুন'}
+                        : 'পেমেন্ট সম্পন্ন হয়েছে? পাণ্ডুলিপি আপলোড করুন'}
                     </span>
                   </button>
                 </div>
@@ -1121,6 +1292,82 @@ export default function AuthorSupportClient() {
                   </p>
                 </div>
               </form>
+
+              {/* Already Paid? Manuscript Upload Recovery Section */}
+              <div className="px-6 py-4 sm:px-8 border-t border-stone-100 bg-stone-50/70 space-y-3">
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRecoveryBox((prev) => !prev);
+                      setRecoveryError(null);
+                    }}
+                    className="text-xs sm:text-sm font-semibold text-emerald-800 hover:text-emerald-950 underline underline-offset-4 cursor-pointer transition"
+                  >
+                    ইতিমধ্যে পেমেন্ট করেছেন কিন্তু ফাইল আপলোড বাকি আছে? এখানে ক্লিক করুন
+                  </button>
+                </div>
+
+                {showRecoveryBox && (
+                  <form
+                    onSubmit={handleRecoveryLookup}
+                    className="rounded-2xl bg-white border border-emerald-200 p-4 sm:p-5 space-y-3 shadow-2xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs sm:text-sm font-bold text-stone-900">
+                          পরিশোধিত আবেদন খুঁজে পাণ্ডুলিপি আপলোড করুন
+                        </p>
+                        <p className="text-[11px] sm:text-xs text-stone-500 mt-0.5">
+                          আপনার Submission ID (যেমন: HJB-ASP-XXXX) অথবা ১০ সংখ্যার WhatsApp নম্বর দিন
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRecoveryBox(false);
+                          setRecoveryError(null);
+                        }}
+                        aria-label="বন্ধ করুন"
+                        className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={recoveryQuery}
+                          onChange={(e) => {
+                            setRecoveryQuery(e.target.value);
+                            if (recoveryError) setRecoveryError(null);
+                          }}
+                          placeholder="HJB-ASP-1234 অথবা 9830123456"
+                          disabled={recoveryLoading}
+                          className="w-full border border-stone-300 rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={recoveryLoading || !recoveryQuery.trim()}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                      >
+                        {recoveryLoading ? 'খোঁজা হচ্ছে...' : 'আপলোড স্ক্রিন খুলুন'}
+                      </button>
+                    </div>
+
+                    {recoveryError && (
+                      <p className="text-xs font-medium text-red-600 flex items-start gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{recoveryError}</span>
+                      </p>
+                    )}
+                  </form>
+                )}
+              </div>
             </section>
           </>
         )}
