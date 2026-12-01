@@ -339,6 +339,69 @@ export default function AdminPage() {
     }
   };
 
+  const handlePaymentStatusChange = async (
+    sub: AuthorSubmission,
+    nextStatus: 'Paid' | 'Pending'
+  ) => {
+    const currentlyPaid = (sub.payment_status || '').trim().toLowerCase() === 'paid';
+    if ((nextStatus === 'Paid' && currentlyPaid) || (nextStatus === 'Pending' && !currentlyPaid)) {
+      return;
+    }
+
+    let updatePayload: { payment_status: string; transaction_id?: string };
+
+    if (nextStatus === 'Paid') {
+      const enteredValue = window.prompt(
+        'পেমেন্ট রেফারেন্স / UPI Transaction ID লিখুন (ঐচ্ছিক):',
+        sub.transaction_id || 'MANUAL-UPI'
+      );
+      if (enteredValue === null) {
+        return;
+      }
+      const trimmedTxId = enteredValue.trim() || 'MANUAL-UPI';
+      updatePayload = {
+        payment_status: 'Paid',
+        transaction_id: trimmedTxId,
+      };
+    } else {
+      const confirmed = window.confirm(
+        'আপনি কি নিশ্চিতভাবে এই পেমেন্ট স্ট্যাটাস Paid থেকে Pending-এ পরিবর্তন করতে চান?'
+      );
+      if (!confirmed) {
+        return;
+      }
+      updatePayload = {
+        payment_status: 'Pending',
+      };
+    }
+
+    setUpdatingSubmissionId(sub.id);
+    setSubmissionsError(null);
+    const previous = authorSubmissions;
+
+    setAuthorSubmissions((prev) =>
+      prev.map((item) =>
+        item.id === sub.id ? { ...item, ...updatePayload } : item
+      )
+    );
+
+    try {
+      const { error } = await supabase
+        .from('author_submissions')
+        .update(updatePayload)
+        .eq('id', sub.id);
+
+      if (error) throw error;
+    } catch (err: any) {
+      setAuthorSubmissions(previous);
+      setSubmissionsError(
+        'পেমেন্ট স্ট্যাটাস আপডেট করতে সমস্যা হয়েছে: ' + (err?.message || 'অজানা ত্রুটি')
+      );
+    } finally {
+      setUpdatingSubmissionId(null);
+    }
+  };
+
   const handleDeleteSubmission = async (sub: AuthorSubmission) => {
     const confirmed = window.confirm(
       'আপনি কি নিশ্চিতভাবে এই এন্ট্রিটি স্থায়ীভাবে ডিলিট করতে চান?'
@@ -2550,16 +2613,39 @@ export default function AdminPage() {
 
                             {/* Payment Status & Transaction ID */}
                             <td className="p-3.5 align-top whitespace-nowrap space-y-1.5">
-                              <div>
-                                <span
-                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  aria-label="Payment Status"
+                                  value={paid ? 'Paid' : 'Pending'}
+                                  disabled={updatingSubmissionId === sub.id}
+                                  onChange={(e) =>
+                                    handlePaymentStatusChange(
+                                      sub,
+                                      e.target.value === 'Paid' ? 'Paid' : 'Pending'
+                                    )
+                                  }
+                                  className={`text-[11px] font-bold rounded-xl px-2.5 py-1 border outline-none cursor-pointer transition shadow-2xs disabled:opacity-60 ${
                                     paid
                                       ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                                       : 'bg-amber-100 text-amber-800 border-amber-300'
                                   }`}
                                 >
-                                  {paid ? 'Paid' : sub.payment_status || 'Pending'}
-                                </span>
+                                  <option value="Pending">Pending</option>
+                                  <option value="Paid">Paid</option>
+                                </select>
+
+                                {!paid && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingSubmissionId === sub.id}
+                                    onClick={() => handlePaymentStatusChange(sub, 'Paid')}
+                                    title="সরাসরি UPI / ম্যানুয়াল পেমেন্ট Paid হিসেবে চিহ্নিত করুন"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition shadow-2xs cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="w-3 h-3 shrink-0" />
+                                    <span>Mark as Paid</span>
+                                  </button>
+                                )}
                               </div>
                               <div className="text-[11px] text-stone-500 font-mono">
                                 {sub.transaction_id ? (
