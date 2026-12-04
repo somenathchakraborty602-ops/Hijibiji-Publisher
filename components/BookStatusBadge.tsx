@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Award, BookCheck, Clock, Star } from 'lucide-react';
+import { Award, BookCheck, Clock, Printer, Star } from 'lucide-react';
 import { normalizeBookStatus } from '@/lib/supabase';
 
 interface BookStatusBadgeProps {
@@ -52,6 +52,17 @@ export function BookStatusBadge({
       >
         <Clock className={`${iconClass} text-indigo-100`} />
         <span>প্রি-বুকিং</span>
+      </span>
+    );
+  }
+
+  if (normalized === 'Print on Demand') {
+    return (
+      <span
+        className={`inline-flex items-center font-bold rounded-full bg-gradient-to-r from-emerald-800 via-emerald-700 to-amber-700 text-amber-50 border border-amber-300/80 shadow-md ${sizeClasses} ${className}`}
+      >
+        <Printer className={`${iconClass} text-amber-300`} />
+        <span>Print on Demand</span>
       </span>
     );
   }

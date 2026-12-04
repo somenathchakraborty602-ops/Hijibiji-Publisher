@@ -13,7 +13,8 @@ export type BookStatusValue =
   | 'প্রকাশিত'
   | 'বেস্ট সেলার'
   | 'রিডার্স চয়েস'
-  | 'প্রি-বুকিং';
+  | 'প্রি-বুকিং'
+  | 'Print on Demand';
 
 export const BOOK_STATUS_OPTIONS: Array<{
   value: BookStatusValue;
@@ -23,6 +24,7 @@ export const BOOK_STATUS_OPTIONS: Array<{
   { value: 'বেস্ট সেলার', label: 'বেস্ট সেলার (Bestseller)' },
   { value: 'রিডার্স চয়েস', label: "রিডার্স চয়েস (Reader's Choice)" },
   { value: 'প্রি-বুকিং', label: 'প্রি-বুকিং (Pre-Booking)' },
+  { value: 'Print on Demand', label: 'Print on Demand' },
 ];
 
 export function normalizeBookStatus(status?: string | null): BookStatusValue {
@@ -30,6 +32,7 @@ export function normalizeBookStatus(status?: string | null): BookStatusValue {
   if (s === 'বেস্ট সেলার') return 'বেস্ট সেলার';
   if (s === 'রিডার্স চয়েস' || s === 'রিডার্স চয়েস') return 'রিডার্স চয়েস';
   if (s === 'প্রি-বুকিং') return 'প্রি-বুকিং';
+  if (s.toLowerCase() === 'print on demand') return 'Print on Demand';
   return 'প্রকাশিত';
 }
 
