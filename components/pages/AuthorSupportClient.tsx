@@ -224,9 +224,12 @@ export default function AuthorSupportClient() {
     }
 
     const lowerName = file.name.toLowerCase();
-    const isValidExt = lowerName.endsWith('.doc') || lowerName.endsWith('.docx');
+    const isValidExt =
+      lowerName.endsWith('.doc') ||
+      lowerName.endsWith('.docx') ||
+      lowerName.endsWith('.pdf');
     if (!isValidExt) {
-      setFileError('শুধুমাত্র .doc বা .docx ফরম্যাটের ফাইল গ্রহণ করা হয়।');
+      setFileError('শুধুমাত্র .doc, .docx বা .pdf ফরম্যাটের ফাইল গ্রহণ করা হয়।');
       setManuscriptFile(null);
       e.target.value = '';
       return;
@@ -249,7 +252,7 @@ export default function AuthorSupportClient() {
     setFileError(null);
 
     if (!manuscriptFile) {
-      setFileError('অনুগ্রহ করে আপনার পাণ্ডুলিপির .doc বা .docx ফাইল নির্বাচন করুন।');
+      setFileError('অনুগ্রহ করে আপনার পাণ্ডুলিপির .doc, .docx বা .pdf ফাইল নির্বাচন করুন।');
       return;
     }
 
@@ -262,10 +265,12 @@ export default function AuthorSupportClient() {
         .from('manuscripts')
         .upload(safeFileName, manuscriptFile, {
           contentType:
-            manuscriptFile.type ||
-            (fileExt === 'doc'
-              ? 'application/msword'
-              : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+            fileExt === 'pdf'
+              ? 'application/pdf'
+              : manuscriptFile.type ||
+                (fileExt === 'doc'
+                  ? 'application/msword'
+                  : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
           upsert: true,
         });
 
@@ -772,7 +777,7 @@ export default function AuthorSupportClient() {
                   পেমেন্ট সফল হয়েছে! এবার আপনার পাণ্ডুলিপি আপলোড করুন
                 </h2>
                 <p className="text-xs sm:text-sm text-emerald-100">
-                  আপনার ₹৫০০ মূল্যায়ন ফি গৃহীত হয়েছে। নিচে আপনার পাণ্ডুলিপির MS Word ফাইল (.doc / .docx) আপলোড করে আবেদন সম্পূর্ণ করুন।
+                  আপনার ₹৫০০ মূল্যায়ন ফি গৃহীত হয়েছে। নিচে আপনার পাণ্ডুলিপির MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করে আবেদন সম্পূর্ণ করুন।
                 </p>
               </div>
 
@@ -819,11 +824,11 @@ export default function AuthorSupportClient() {
                   </div>
                 </div>
 
-                {/* Post-payment .doc / .docx File Upload Form */}
+                {/* Post-payment .doc / .docx / .pdf File Upload Form */}
                 <form onSubmit={handleManuscriptUpload} className="space-y-4">
                   <div className="space-y-2">
                     <label className="block text-xs sm:text-sm font-semibold text-stone-800">
-                      পাণ্ডুলিপি ফাইল আপলোড করুন (শুধুমাত্র .doc / .docx, সর্বোচ্চ 10MB) *
+                      পাণ্ডুলিপি ফাইল আপলোড করুন (MS Word বা PDF ফাইল (.doc / .docx / .pdf), সর্বোচ্চ 10MB) *
                     </label>
 
                     <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-800/40 bg-emerald-50/50 hover:bg-emerald-50/90 px-5 py-7 text-center cursor-pointer transition">
@@ -846,16 +851,16 @@ export default function AuthorSupportClient() {
                       ) : (
                         <div className="space-y-0.5">
                           <p className="text-sm font-semibold text-stone-800">
-                            ডিভাইস থেকে আপনার পাণ্ডুলিপির MS Word ফাইল (.doc / .docx) নির্বাচন করুন
+                            ডিভাইস থেকে আপনার পাণ্ডুলিপির MS Word বা PDF ফাইল (.doc / .docx / .pdf) নির্বাচন করুন
                           </p>
                           <p className="text-xs text-stone-500">
-                            সর্বোচ্চ ফাইল সাইজ: 10MB · PDF বা ছবি গ্রহণযোগ্য নয়
+                            সর্বোচ্চ ফাইল সাইজ: 10MB · গ্রহণযোগ্য ফরম্যাট: .doc, .docx, .pdf
                           </p>
                         </div>
                       )}
                       <input
                         type="file"
-                        accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        accept=".doc,.docx,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf"
                         onChange={handleFileChange}
                         disabled={uploadingManuscript}
                         className="sr-only"
@@ -949,7 +954,7 @@ export default function AuthorSupportClient() {
                     <span className="font-semibold text-emerald-800 text-right inline-flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 shrink-0" />
                       <span className="break-all">
-                        {uploadedFileName || 'পাণ্ডুলিপি ফাইল সংযুক্ত (.docx)'}
+                        {uploadedFileName || 'পাণ্ডুলিপি ফাইল সংযুক্ত (.doc / .docx / .pdf)'}
                       </span>
                     </span>
                   </div>
@@ -1121,7 +1126,7 @@ export default function AuthorSupportClient() {
                   পাণ্ডুলিপি জমা দেওয়ার আবেদন ফর্ম
                 </h2>
                 <p className="text-xs sm:text-sm text-stone-600 mt-1">
-                  প্রথমে আপনার তথ্য দিয়ে ₹৫০০ মূল্যায়ন ফি পরিশোধ করুন; সফল পেমেন্টের পরপরই পরবর্তী ধাপে আপনার .doc / .docx পাণ্ডুলিপি আপলোড করতে পারবেন।
+                  প্রথমে আপনার তথ্য দিয়ে ₹৫০০ মূল্যায়ন ফি পরিশোধ করুন; সফল পেমেন্টের পরপরই পরবর্তী ধাপে আপনার MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করতে পারবেন।
                 </p>
               </div>
 
