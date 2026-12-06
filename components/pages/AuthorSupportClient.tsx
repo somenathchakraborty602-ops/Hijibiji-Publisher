@@ -347,6 +347,119 @@ export default function AuthorSupportClient() {
     );
   };
 
+  const verifyCashfreeOrderStatus = async (
+    orderId: string
+  ): Promise<{ isPaid: boolean; transactionId: string | null }> => {
+    const cleanOrderId = orderId.trim();
+    if (!cleanOrderId) return { isPaid: false, transactionId: null };
+
+    const parseVerificationResponse = (data: any): { isPaid: boolean; transactionId: string | null } => {
+      if (!data || typeof data !== 'object') {
+        return { isPaid: false, transactionId: null };
+      }
+
+      const rawStatus = String(
+        data.order_status ||
+          data.orderStatus ||
+          data.payment_status ||
+          data.paymentStatus ||
+          data.status ||
+          data.data?.order_status ||
+          data.data?.payment_status ||
+          ''
+      )
+        .trim()
+        .toUpperCase();
+
+      const paymentsList = Array.isArray(data.payments)
+        ? data.payments
+        : Array.isArray(data.data?.payments)
+        ? data.data.payments
+        : [];
+
+      const successfulPayment = paymentsList.find(
+        (p: any) =>
+          String(p?.payment_status || p?.status || '')
+            .trim()
+            .toUpperCase() === 'SUCCESS' ||
+          String(p?.payment_status || p?.status || '')
+            .trim()
+            .toUpperCase() === 'PAID'
+      );
+
+      const isPaid =
+        rawStatus === 'PAID' ||
+        rawStatus === 'SUCCESS' ||
+        data.isPaid === true ||
+        data.paid === true ||
+        Boolean(successfulPayment);
+
+      const txCandidate =
+        successfulPayment?.cf_payment_id ||
+        successfulPayment?.bank_reference ||
+        successfulPayment?.payment_message ||
+        data.cf_payment_id ||
+        data.transaction_id ||
+        data.payment_id ||
+        data.paymentMessage ||
+        data.bank_reference ||
+        data.data?.cf_payment_id ||
+        data.data?.transaction_id ||
+        data.order_id ||
+        cleanOrderId;
+
+      return {
+        isPaid,
+        transactionId: txCandidate ? String(txCandidate) : cleanOrderId,
+      };
+    };
+
+    const payload = JSON.stringify({
+      order_id: cleanOrderId,
+      submission_code: cleanOrderId,
+    });
+
+    // 1. Try Next.js API route /api/verify-cashfree-order
+    try {
+      const apiRes = await fetch('/api/verify-cashfree-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      if (apiRes.ok) {
+        const apiData = await apiRes.json().catch(() => null);
+        const parsed = parseVerificationResponse(apiData);
+        if (parsed.isPaid) return parsed;
+        if (apiData && (apiData.order_status || apiData.payment_status || apiData.status)) {
+          return parsed;
+        }
+      }
+    } catch (apiErr) {
+      console.warn('Local /api/verify-cashfree-order failed, trying Supabase Edge Function:', apiErr);
+    }
+
+    // 2. Fallback to Supabase Edge Function verify-cashfree-order
+    try {
+      const edgeRes = await fetch(`${SUPABASE_URL}/functions/v1/verify-cashfree-order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        },
+        body: payload,
+      });
+      if (edgeRes.ok) {
+        const edgeData = await edgeRes.json().catch(() => null);
+        return parseVerificationResponse(edgeData);
+      }
+    } catch (edgeErr) {
+      console.warn('Supabase Edge Function verify-cashfree-order failed:', edgeErr);
+    }
+
+    return { isPaid: false, transactionId: null };
+  };
+
   const openCashfreeCheckout = async (
     paymentSessionId: string,
     record?: SubmissionRecord,
@@ -365,20 +478,22 @@ export default function AuthorSupportClient() {
       return { status: 'redirect' as const, result };
     }
 
-    // If checkout resolves with paymentDetails or without error, automatically mark Paid & open Step 2
-    if ((result?.paymentDetails || !result?.error) && record) {
-      const paymentDetails = result?.paymentDetails as Record<string, any> | undefined;
+    const cfOrderId = cashfreeOrderId || record?.submission_code || '';
+
+    // Immediate post-checkout verification: if checkout resolves without error, mark Paid & open Step 2
+    if (result && !result.error && record) {
+      const paymentDetails = result.paymentDetails as Record<string, any> | undefined;
       const detectedTxId =
+        paymentDetails?.paymentMessage ||
         paymentDetails?.cf_payment_id ||
         paymentDetails?.paymentId ||
         paymentDetails?.transactionId ||
-        cashfreeOrderId ||
-        null;
+        cfOrderId;
 
       const paidRecord = await markSubmissionAsPaid(
         record,
-        cashfreeOrderId,
-        detectedTxId ? String(detectedTxId) : null
+        cfOrderId,
+        detectedTxId ? String(detectedTxId) : cfOrderId
       );
 
       setReceipt(paidRecord);
@@ -387,6 +502,24 @@ export default function AuthorSupportClient() {
       setStatusMessage(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return { status: 'paid' as const, result };
+    }
+
+    // Backup server-side check in case user closed the modal right after completing UPI/QR payment
+    if (record && cfOrderId) {
+      const verification = await verifyCashfreeOrderStatus(cfOrderId);
+      if (verification.isPaid) {
+        const paidRecord = await markSubmissionAsPaid(
+          record,
+          cfOrderId,
+          verification.transactionId || cfOrderId
+        );
+        setReceipt(paidRecord);
+        setPendingSession(null);
+        setFormError(null);
+        setStatusMessage(null);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return { status: 'paid' as const, result };
+      }
     }
 
     return { status: 'closed_or_error' as const, result };
@@ -494,16 +627,38 @@ export default function AuthorSupportClient() {
         (r) => (r.payment_status || '').trim().toLowerCase() === 'paid'
       );
 
-      if (paidRecords.length === 0) {
+      let targetRecord: SubmissionRecord | null = null;
+
+      if (paidRecords.length > 0) {
+        // Prioritize a Paid record whose manuscript file has not been uploaded yet
+        targetRecord =
+          paidRecords.find((r) => !r.file_url || !r.file_url.trim()) || paidRecords[0];
+      } else {
+        // Auto-verify Pending records with Cashfree before rejecting
+        const pendingRecords = matchedRecords.filter(
+          (r) => (r.payment_status || '').trim().toLowerCase() !== 'paid'
+        );
+
+        for (const pendingRec of pendingRecords.slice(0, 3)) {
+          if (!pendingRec.submission_code) continue;
+          const verification = await verifyCashfreeOrderStatus(pendingRec.submission_code);
+          if (verification.isPaid) {
+            targetRecord = await markSubmissionAsPaid(
+              pendingRec,
+              pendingRec.submission_code,
+              verification.transactionId || pendingRec.submission_code
+            );
+            break;
+          }
+        }
+      }
+
+      if (!targetRecord) {
         setRecoveryError(
           'এই আবেদনটির ₹৫০০ পেমেন্ট এখনো পরিশোধিত (Paid) হিসেবে নথিভুক্ত হয়নি। পেমেন্ট সম্পন্ন করে আবার চেষ্টা করুন।'
         );
         return;
       }
-
-      // Prioritize a Paid record whose manuscript file has not been uploaded yet
-      const targetRecord =
-        paidRecords.find((r) => !r.file_url || !r.file_url.trim()) || paidRecords[0];
 
       setReceipt(targetRecord);
       setPendingSession(null);
@@ -681,7 +836,7 @@ export default function AuthorSupportClient() {
       num: '০২',
       title: '৯০ দিনের লঞ্চ ক্যাম্পেইন ও প্রমোশন',
       subtitle: 'Dedicated Web Page & Print-on-Demand',
-      desc: 'আপনার পাণ্ডুলিপিটি এডিটোরিয়াল বোর্ডের মাধ্যমে মূল্যায়ন ও প্রয়োজনীয় পরিমার্জন করে আমরা ৩০ দিনের একটি পূর্ণাঙ্গ প্রমোশন চালাব। প্রচারের সুবিধার্থে আপনার বইয়ের জন্য একটি ডেডিকেটেড ওয়েব পেজ তৈরি করা হবে এবং পাঠকের চাহিদা (Pre-booking/Demand) অনুযায়ী বই ছাপানো হবে।',
+      desc: 'আপনার পাণ্ডুলিপিটি এডিটোরিয়াল বোর্ডের মাধ্যমে মূল্যায়ন ও প্রয়োজনীয় পরিমার্জন করে আমরা ৯০ দিনের একটি পূর্ণাঙ্গ প্রমোশন চালাব। প্রচারের সুবিধার্থে আপনার বইয়ের জন্য একটি ডেডিকেটেড ওয়েব পেজ তৈরি করা হবে এবং পাঠকের চাহিদা (Pre-booking/Demand) অনুযায়ী বই ছাপানো হবে।',
       icon: Megaphone,
     },
     {
@@ -700,9 +855,9 @@ export default function AuthorSupportClient() {
     },
     {
       num: '০৫',
-      title: 'এককালীন ₹৫০০ ও ৩০ দিনের রিফান্ড গ্যারান্টি',
+      title: 'এককালীন ₹৫০০ ও ৯০ দিনের রিফান্ড গ্যারান্টি',
       subtitle: 'No Hidden Charges · 100% Refundable',
-      desc: 'এককালীন ₹৫০০ প্রযোজ্য (এরপর আর কোনো লুকানো খরচ নেই)। আপনার পাণ্ডুলিপি মূল্যায়নের পর কোনো কারণে যদি ৩০ দিনের মধ্যে অনলাইন প্রমোশন শুরু করা না হয়, তবে পুরো টাকাটাই ফেরতযোগ্য।',
+      desc: 'এককালীন ₹৫০০ প্রযোজ্য (এরপর আর কোনো লুকানো খরচ নেই)। আপনার পাণ্ডুলিপি মূল্যায়নের পর কোনো কারণে যদি ৯০ দিনের মধ্যে অনলাইন প্রমোশন শুরু করা না হয়, তবে পুরো টাকাটাই ফেরতযোগ্য।',
       icon: ShieldCheck,
     },
     {
@@ -970,15 +1125,15 @@ export default function AuthorSupportClient() {
                   <span>মৌলিকত্ব ও কপিরাইট ঘোষণাপত্র গৃহীত হয়েছে</span>
                 </div>
 
-                {/* 30-Day Promotion & Refund Guarantee Box */}
+                {/* 90-Day Promotion & Refund Guarantee Box */}
                 <div className="rounded-2xl bg-gradient-to-br from-amber-50 to-emerald-50/60 border border-amber-200 p-4 sm:p-5 flex items-start gap-3">
                   <CalendarClock className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" />
                   <div className="space-y-1 text-xs sm:text-sm text-stone-700 leading-relaxed">
                     <p className="font-bold text-emerald-950">
-                      ৩০ দিনের অনলাইন প্রমোশন শুরু ও ১০০% রিফান্ড গ্যারান্টি
+                      ৯০ দিনের অনলাইন প্রমোশন শুরু ও ১০০% রিফান্ড গ্যারান্টি
                     </p>
                     <p>
-                      আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে। মূল্যায়নের পর কোনো কারণে যদি ৩০ দিনের মধ্যে আপনার বইয়ের অনলাইন প্রমোশন শুরু করা না হয়, তবে আপনার পরিশোধিত ₹৫০০ সম্পূর্ণ ফেরত দেওয়া হবে।
+                      আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে। মূল্যায়নের পর কোনো কারণে যদি ৯০ দিনের মধ্যে আপনার বইয়ের অনলাইন প্রমোশন শুরু করা না হয়, তবে আপনার পরিশোধিত ₹৫০০ সম্পূর্ণ ফেরত দেওয়া হবে।
                     </p>
                   </div>
                 </div>
