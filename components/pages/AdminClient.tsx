@@ -32,6 +32,10 @@ import {
   Clock,
   IndianRupee,
   ShieldCheck,
+  Briefcase,
+  Calendar,
+  MapPin,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   supabase,
@@ -91,6 +95,60 @@ const AUTHOR_REVIEW_STATUS_OPTIONS = [
 const AUTHOR_EVALUATION_FEE = 500;
 const DAY_MS = 1000 * 60 * 60 * 24;
 
+interface JobApplication {
+  id: string;
+  created_at: string;
+  full_name: string;
+  whatsapp_number: string;
+  dob: string;
+  city: string;
+  preferred_slot: string;
+  experience?: string | null;
+  status?: string | null;
+}
+
+const JOB_STATUS_OPTIONS = ['Pending', 'Shortlisted', 'Trial', 'Rejected'] as const;
+type JobStatusOption = (typeof JOB_STATUS_OPTIONS)[number];
+const HIGHLIGHTED_DRIVER_NUMBERS = new Set([4, 5, 6, 8]);
+
+function calculateNumerologyDriverNumber(dob?: string | null): number | null {
+  if (!dob) return null;
+  const trimmed = dob.trim();
+  let day = NaN;
+
+  // Prefer explicit YYYY-MM-DD / DD-MM-YYYY day parsing to avoid timezone shifts
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) {
+    day = parseInt(isoMatch[3], 10);
+  } else {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      day = parsed.getDate();
+    }
+  }
+
+  if (Number.isNaN(day) || day < 1 || day > 31) return null;
+
+  let n = day;
+  while (n > 9) {
+    n = String(n)
+      .split('')
+      .reduce((acc, digit) => acc + parseInt(digit, 10), 0);
+  }
+  return n;
+}
+
+function formatAppliedDateEn(isoDate?: string | null): string {
+  if (!isoDate) return '—';
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 const PROMOTER_CACHE_KEY = 'hijibiji_coupon_promoters';
 
 function readPromoterCache(): Record<string, string> {
@@ -128,9 +186,9 @@ export default function AdminPage() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  // Active tab: 'orders' | 'books' | 'coupons' | 'banners' | 'author-support'
+  // Active tab: 'orders' | 'books' | 'coupons' | 'banners' | 'author-support' | 'job-applications'
   const [activeTab, setActiveTab] = useState<
-    'orders' | 'books' | 'coupons' | 'banners' | 'author-support'
+    'orders' | 'books' | 'coupons' | 'banners' | 'author-support' | 'job-applications'
   >('orders');
 
   // Orders State
@@ -197,6 +255,18 @@ export default function AdminPage() {
   const [submissionFilter, setSubmissionFilter] = useState<'All' | 'Paid' | 'Pending'>('All');
   const [updatingSubmissionId, setUpdatingSubmissionId] = useState<string | null>(null);
   const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
+
+  // Job Applications State
+  const [jobApplications, setJobApplications] = useState<JobApplication[]>([]);
+  const [jobsLoading, setJobsLoading] = useState(false);
+  const [jobsError, setJobsError] = useState<string | null>(null);
+  const [jobStatusFilter, setJobStatusFilter] = useState<'All' | JobStatusOption>('All');
+  const [jobSearch, setJobSearch] = useState('');
+  const [updatingJobId, setUpdatingJobId] = useState<string | null>(null);
+  const [jobToast, setJobToast] = useState<{
+    message: string;
+    type: 'success' | 'error';
+  } | null>(null);
 
   // --- Orders Logic ---
   const loadOrders = React.useCallback(async () => {
@@ -446,6 +516,106 @@ export default function AdminPage() {
     }
   };
 
+  // --- Job Applications Logic ---
+  const showJobToast = React.useCallback(
+    (message: string, type: 'success' | 'error' = 'success') => {
+      setJobToast({ message, type });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!jobToast) return;
+    const timer = setTimeout(() => {
+      setJobToast(null);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [jobToast]);
+
+  const loadJobApplications = React.useCallback(async () => {
+    setJobsLoading(true);
+    setJobsError(null);
+    try {
+      const { data, error } = await supabase
+        .from('job_applications')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setJobApplications((data || []) as JobApplication[]);
+    } catch (err: any) {
+      console.warn('Could not load job applications from Supabase:', err);
+      setJobsError(
+        err?.message || 'চাকরির আবেদনগুলোর তালিকা লোড করতে সমস্যা হয়েছে।'
+      );
+    } finally {
+      setJobsLoading(false);
+    }
+  }, []);
+
+  const handleJobStatusChange = async (
+    applicationId: string,
+    applicantName: string,
+    nextStatus: JobStatusOption
+  ) => {
+    setUpdatingJobId(applicationId);
+    setJobsError(null);
+    const previous = jobApplications;
+    setJobApplications((prev) =>
+      prev.map((item) =>
+        item.id === applicationId ? { ...item, status: nextStatus } : item
+      )
+    );
+
+    try {
+      const { error } = await supabase
+        .from('job_applications')
+        .update({ status: nextStatus })
+        .eq('id', applicationId);
+
+      if (error) throw error;
+      showJobToast(
+        `${applicantName}-এর স্ট্যাটাস "${nextStatus}"-এ আপডেট হয়েছে।`,
+        'success'
+      );
+    } catch (err: any) {
+      setJobApplications(previous);
+      const errMsg =
+        'স্ট্যাটাস আপডেট করতে সমস্যা হয়েছে: ' + (err?.message || 'অজানা ত্রুটি');
+      setJobsError(errMsg);
+      showJobToast(errMsg, 'error');
+    } finally {
+      setUpdatingJobId(null);
+    }
+  };
+
+  const handleDeleteJobApplication = async (app: JobApplication) => {
+    const confirmed = window.confirm(
+      `আপনি কি নিশ্চিতভাবে ${app.full_name}-এর আবেদনটি স্থায়ীভাবে ডিলিট করতে চান?`
+    );
+    if (!confirmed) return;
+
+    setUpdatingJobId(app.id);
+    setJobsError(null);
+    try {
+      const { error } = await supabase
+        .from('job_applications')
+        .delete()
+        .eq('id', app.id);
+
+      if (error) throw error;
+      setJobApplications((prev) => prev.filter((item) => item.id !== app.id));
+      showJobToast(`${app.full_name}-এর আবেদন ডিলিট করা হয়েছে।`, 'success');
+    } catch (err: any) {
+      const errMsg =
+        'আবেদন ডিলিট করতে সমস্যা হয়েছে: ' + (err?.message || 'অজানা ত্রুটি');
+      setJobsError(errMsg);
+      showJobToast(errMsg, 'error');
+    } finally {
+      setUpdatingJobId(null);
+    }
+  };
+
   // Fetch data on login
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -455,9 +625,18 @@ export default function AdminPage() {
       loadCoupons();
       loadBanners();
       loadAuthorSubmissions();
+      loadJobApplications();
     }, 0);
     return () => clearTimeout(timer);
-  }, [isAuthenticated, loadOrders, loadBooks, loadCoupons, loadBanners, loadAuthorSubmissions]);
+  }, [
+    isAuthenticated,
+    loadOrders,
+    loadBooks,
+    loadCoupons,
+    loadBanners,
+    loadAuthorSubmissions,
+    loadJobApplications,
+  ]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1060,6 +1239,32 @@ export default function AdminPage() {
     return true;
   });
 
+  // --- Job Applications Derived Metrics & Filters ---
+  const normalizeJobStatus = (status?: string | null): JobStatusOption => {
+    const clean = (status || 'Pending').trim().toLowerCase();
+    if (clean === 'shortlisted') return 'Shortlisted';
+    if (clean === 'trial') return 'Trial';
+    if (clean === 'rejected') return 'Rejected';
+    return 'Pending';
+  };
+
+  const pendingJobApplicationsCount = jobApplications.filter(
+    (app) => normalizeJobStatus(app.status) === 'Pending'
+  ).length;
+
+  const filteredJobApplications = jobApplications.filter((app) => {
+    const normalizedStatus = normalizeJobStatus(app.status);
+    if (jobStatusFilter !== 'All' && normalizedStatus !== jobStatusFilter) {
+      return false;
+    }
+    const q = jobSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (app.full_name || '').toLowerCase().includes(q) ||
+      (app.city || '').toLowerCase().includes(q)
+    );
+  });
+
   // Login Gate
   if (!isAuthenticated) {
     return (
@@ -1223,6 +1428,29 @@ export default function AdminPage() {
                 {urgentSubmissionsCount}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('job-applications')}
+            type="button"
+            className={`px-4 py-2 font-semibold text-xs sm:text-sm rounded-xl transition flex items-center gap-2 cursor-pointer ${
+              activeTab === 'job-applications'
+                ? 'bg-emerald-800 text-white shadow-xs'
+                : 'bg-white text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Briefcase className="w-4 h-4" />
+            <span>Job Applications</span>
+            <span
+              title="Pending Applications"
+              className={`ml-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums ${
+                pendingJobApplicationsCount > 0
+                  ? 'bg-amber-400 text-stone-950'
+                  : 'bg-stone-200 text-stone-700'
+              }`}
+            >
+              {pendingJobApplicationsCount}
+            </span>
           </button>
         </div>
 
@@ -2749,6 +2977,272 @@ export default function AdminPage() {
                                   onClick={() => handleDeleteSubmission(sub)}
                                   title="এন্ট্রি ডিলিট করুন"
                                   aria-label={`Delete ${sub.submission_code}`}
+                                  className="inline-flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white font-semibold px-2.5 py-2 rounded-xl transition shadow-2xs text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Delete</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 6. JOB APPLICATIONS SECTION */}
+        {activeTab === 'job-applications' && (
+          <section className="space-y-5">
+            {/* Floating / Inline Confirmation Toast */}
+            {jobToast && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-xl border text-xs font-semibold flex items-center gap-2.5 ${
+                  jobToast.type === 'success'
+                    ? 'bg-emerald-900 text-white border-emerald-700'
+                    : 'bg-red-700 text-white border-red-500'
+                }`}
+              >
+                {jobToast.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-200 shrink-0" />
+                )}
+                <span>{jobToast.message}</span>
+              </div>
+            )}
+
+            {/* Header & Search / Refresh Controls */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold font-serif-bn text-stone-900">
+                  Job Applications — রিমোট ডিজিটাল অ্যাসিস্ট্যান্ট আবেদনসমূহ
+                </h3>
+                <p className="text-xs text-stone-500">
+                  মোট {jobApplications.length} টি আবেদন · Pending: {pendingJobApplicationsCount} টি · Driver Number ৪, ৫, ৬, ৮ সবুজ ব্যাজে হাইলাইট করা হয়েছে
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder="নাম বা শহর দিয়ে খুঁজুন..."
+                    value={jobSearch}
+                    onChange={(e) => setJobSearch(e.target.value)}
+                    className="text-xs border border-stone-300 rounded-xl px-3 py-2 pl-8 focus:border-emerald-700 outline-none bg-white w-56"
+                  />
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-2.5" />
+                </div>
+
+                <button
+                  onClick={loadJobApplications}
+                  type="button"
+                  className="text-xs bg-white border border-stone-300 hover:bg-stone-50 px-3.5 py-2 rounded-xl font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCw
+                    className={`w-3.5 h-3.5 ${jobsLoading ? 'animate-spin' : ''}`}
+                  />
+                  <span>রিফ্রেশ</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Status Filter Buttons */}
+            <div className="flex flex-wrap items-center gap-2">
+              {(['All', ...JOB_STATUS_OPTIONS] as const).map((statusKey) => {
+                const count =
+                  statusKey === 'All'
+                    ? jobApplications.length
+                    : jobApplications.filter(
+                        (a) => normalizeJobStatus(a.status) === statusKey
+                      ).length;
+                return (
+                  <button
+                    key={statusKey}
+                    type="button"
+                    onClick={() => setJobStatusFilter(statusKey)}
+                    className={`px-4 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer tabular-nums ${
+                      jobStatusFilter === statusKey
+                        ? 'bg-emerald-800 text-white border-emerald-800 shadow-2xs'
+                        : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+                    }`}
+                  >
+                    {statusKey} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            {jobsError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{jobsError}</span>
+              </div>
+            )}
+
+            {/* Responsive Applications Table */}
+            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-stone-50 text-stone-600 border-b border-stone-200 uppercase font-semibold">
+                    <tr>
+                      <th className="p-3.5 whitespace-nowrap">Applied Date</th>
+                      <th className="p-3.5">Full Name</th>
+                      <th className="p-3.5 whitespace-nowrap">WhatsApp</th>
+                      <th className="p-3.5 whitespace-nowrap">DOB &amp; Driver No.</th>
+                      <th className="p-3.5">City &amp; Preferred Slot</th>
+                      <th className="p-3.5">Experience</th>
+                      <th className="p-3.5 whitespace-nowrap">Status &amp; Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-stone-700">
+                    {jobsLoading ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-stone-400">
+                          আবেদনসমূহ লোড হচ্ছে...
+                        </td>
+                      </tr>
+                    ) : filteredJobApplications.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-stone-400">
+                          এই ফিল্টার বা সার্চে কোনো আবেদন পাওয়া যায়নি।
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredJobApplications.map((app) => {
+                        const currentStatus = normalizeJobStatus(app.status);
+                        const driverNum = calculateNumerologyDriverNumber(app.dob);
+                        const isHighlightedDriver =
+                          driverNum !== null && HIGHLIGHTED_DRIVER_NUMBERS.has(driverNum);
+                        const cleanWhatsapp = (app.whatsapp_number || '').replace(/\D/g, '');
+                        const waNumber = cleanWhatsapp.slice(-10);
+
+                        return (
+                          <tr key={app.id} className="hover:bg-amber-50/30 transition">
+                            {/* Applied Date */}
+                            <td className="p-3.5 align-top whitespace-nowrap font-medium text-stone-700 tabular-nums">
+                              {formatAppliedDateEn(app.created_at)}
+                            </td>
+
+                            {/* Full Name */}
+                            <td className="p-3.5 align-top min-w-[150px]">
+                              <div className="font-bold text-stone-900 text-xs sm:text-sm">
+                                {app.full_name}
+                              </div>
+                            </td>
+
+                            {/* WhatsApp Number & Green Clickable Button */}
+                            <td className="p-3.5 align-top whitespace-nowrap space-y-1.5">
+                              <div className="font-mono font-semibold text-stone-800 tabular-nums">
+                                {app.whatsapp_number || '—'}
+                              </div>
+                              {waNumber && (
+                                <a
+                                  href={`https://wa.me/91${waNumber}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1.5 rounded-xl transition shadow-2xs text-[11px]"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                            </td>
+
+                            {/* DOB & Numerology Driver Number */}
+                            <td className="p-3.5 align-top whitespace-nowrap space-y-1.5">
+                              <div className="inline-flex items-center gap-1.5 text-stone-800 font-medium tabular-nums">
+                                <Calendar className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                                <span>{app.dob || '—'}</span>
+                              </div>
+                              <div>
+                                {driverNum !== null ? (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${
+                                      isHighlightedDriver
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : 'bg-stone-100 text-stone-700 border-stone-200'
+                                    }`}
+                                  >
+                                    <span>Driver: {driverNum}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-stone-400">
+                                    Driver: —
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* City & Preferred Slot */}
+                            <td className="p-3.5 align-top min-w-[160px] space-y-1">
+                              <div className="inline-flex items-start gap-1 font-semibold text-stone-800">
+                                <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                                <span>{app.city || '—'}</span>
+                              </div>
+                              <div className="inline-flex items-center gap-1 text-[11px] text-stone-600 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-lg">
+                                <Clock className="w-3 h-3 text-amber-800 shrink-0" />
+                                <span>{app.preferred_slot || '—'}</span>
+                              </div>
+                            </td>
+
+                            {/* Experience */}
+                            <td className="p-3.5 align-top max-w-xs min-w-[180px]">
+                              {app.experience && app.experience.trim() ? (
+                                <p className="text-stone-700 leading-relaxed whitespace-pre-wrap">
+                                  {app.experience}
+                                </p>
+                              ) : (
+                                <span className="text-stone-400 italic">
+                                  অভিজ্ঞতা উল্লেখ নেই
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Status Dropdown & Delete Button */}
+                            <td className="p-3.5 align-top whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <select
+                                  aria-label={`Status for ${app.full_name}`}
+                                  value={currentStatus}
+                                  disabled={updatingJobId === app.id}
+                                  onChange={(e) =>
+                                    handleJobStatusChange(
+                                      app.id,
+                                      app.full_name,
+                                      e.target.value as JobStatusOption
+                                    )
+                                  }
+                                  className={`text-xs font-semibold rounded-xl px-2.5 py-2 border outline-none cursor-pointer transition shadow-2xs disabled:opacity-60 ${
+                                    currentStatus === 'Shortlisted'
+                                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                      : currentStatus === 'Trial'
+                                      ? 'bg-sky-50 text-sky-900 border-sky-300'
+                                      : currentStatus === 'Rejected'
+                                      ? 'bg-red-50 text-red-800 border-red-300'
+                                      : 'bg-amber-50 text-amber-900 border-amber-300'
+                                  }`}
+                                >
+                                  {JOB_STATUS_OPTIONS.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <button
+                                  type="button"
+                                  disabled={updatingJobId === app.id}
+                                  onClick={() => handleDeleteJobApplication(app)}
+                                  title="আবেদন ডিলিট করুন"
+                                  aria-label={`Delete ${app.full_name}`}
                                   className="inline-flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white font-semibold px-2.5 py-2 rounded-xl transition shadow-2xs text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
                                 >
                                   <Trash2 className="w-3.5 h-3.5 shrink-0" />

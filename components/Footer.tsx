@@ -65,6 +65,11 @@ export function Footer({ onOpenPolicy }: FooterProps) {
               </Link>
             </li>
             <li>
+              <Link href="/careers" className="hover:text-amber-300 transition">
+                ক্যারিয়ার / কাজের সুযোগ
+              </Link>
+            </li>
+            <li>
               <Link href="/admin" className="hover:text-amber-300 transition text-amber-400/90 font-medium">
                 অ্যাডমিন ড্যাশবোর্ড
               </Link>
