@@ -36,6 +36,7 @@ import {
   Calendar,
   MapPin,
   CheckCircle2,
+  Users,
 } from 'lucide-react';
 import {
   supabase,
@@ -52,6 +53,7 @@ import {
   extractStoragePathFromUrl,
 } from '@/lib/supabase';
 import { BookStatusBadge } from '@/components/BookStatusBadge';
+import { CampaignTeamTab } from '@/components/admin/CampaignTeamTab';
 
 const ADMIN_PIN = 'some@1051';
 
@@ -186,9 +188,15 @@ export default function AdminPage() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  // Active tab: 'orders' | 'books' | 'coupons' | 'banners' | 'author-support' | 'job-applications'
+  // Active tab: 'orders' | 'books' | 'coupons' | 'banners' | 'author-support' | 'job-applications' | 'campaign-team'
   const [activeTab, setActiveTab] = useState<
-    'orders' | 'books' | 'coupons' | 'banners' | 'author-support' | 'job-applications'
+    | 'orders'
+    | 'books'
+    | 'coupons'
+    | 'banners'
+    | 'author-support'
+    | 'job-applications'
+    | 'campaign-team'
   >('orders');
 
   // Orders State
@@ -1451,6 +1459,19 @@ export default function AdminPage() {
             >
               {pendingJobApplicationsCount}
             </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('campaign-team')}
+            type="button"
+            className={`px-4 py-2 font-semibold text-xs sm:text-sm rounded-xl transition flex items-center gap-2 cursor-pointer ${
+              activeTab === 'campaign-team'
+                ? 'bg-emerald-800 text-white shadow-xs'
+                : 'bg-white text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Campaign &amp; Team</span>
           </button>
         </div>
 
@@ -3260,6 +3281,9 @@ export default function AdminPage() {
             </div>
           </section>
         )}
+
+        {/* 7. CAMPAIGN & TEAM SECTION */}
+        {activeTab === 'campaign-team' && <CampaignTeamTab books={books} />}
       </main>
     </div>
   );
