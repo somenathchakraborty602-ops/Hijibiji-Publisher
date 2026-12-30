@@ -26,6 +26,7 @@ import {
   CalendarClock,
   X,
   Search,
+  MessageCircle,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
@@ -42,6 +43,27 @@ const GENRE_OPTIONS = [
   'প্রবন্ধ',
 ] as const;
 
+const PUBLISHING_MODELS = [
+  {
+    value: 'Ankur',
+    label: 'অঙ্কুর — নিজস্ব গতিতে স্বপ্ন প্রকাশ',
+    shortLabel: 'অঙ্কুর',
+    description: 'ধীরেসুস্থে ও সহজ শর্তে নিজের বই প্রকাশ করতে চান এমন লেখকদের জন্য।',
+  },
+  {
+    value: 'Agrodut',
+    label: 'অগ্রদূত — দ্রুত প্রকাশে প্রফেশনাল হাত',
+    shortLabel: 'অগ্রদূত',
+    description: 'প্রফেশনাল এডিটিং, কভার ও দ্রুত প্রোডাকশনে বই প্রকাশের জন্য।',
+  },
+  {
+    value: 'Sohojatri',
+    label: 'সহযাত্রী — যৌথ সাহিত্যযাত্রার আঙিনা',
+    shortLabel: 'সহযাত্রী',
+    description: 'যৌথ সংকলন ও কো-পাবলিশিং সাহিত্যযাত্রার জন্য।',
+  },
+] as const;
+
 interface SubmissionRecord {
   id: string;
   submission_code: string;
@@ -50,6 +72,7 @@ interface SubmissionRecord {
   email: string;
   manuscript_title: string;
   genre: string;
+  publishing_model?: string | null;
   page_or_word_count?: string | null;
   file_url?: string | null;
   payment_status: string;
@@ -109,6 +132,7 @@ function sendSubmissionToGoogleSheet(record: {
   submission_code?: string | null;
   author_name?: string | null;
   manuscript_title?: string | null;
+  publishing_model?: string | null;
 }) {
   try {
     const payload = {
@@ -117,6 +141,7 @@ function sendSubmissionToGoogleSheet(record: {
       book_title: record.manuscript_title || '',
       submitted_date: new Date().toISOString().split('T')[0],
       isbn: 'Applied',
+      publishing_model: record.publishing_model || '',
     };
 
     void fetch(GOOGLE_SCRIPT_WEBHOOK_URL, {
@@ -136,6 +161,7 @@ function sendSubmissionToGoogleSheet(record: {
 
 export default function AuthorSupportClient() {
   // Form fields
+  const [selectedModel, setSelectedModel] = useState('');
   const [authorName, setAuthorName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -170,6 +196,7 @@ export default function AuthorSupportClient() {
 
   // UI Helpers
   const [activePolicy, setActivePolicy] = useState<PolicyType>(null);
+  const [showWhatsappTooltip, setShowWhatsappTooltip] = useState(true);
   const [cartCount] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -327,9 +354,14 @@ export default function AuthorSupportClient() {
         throw new Error(`ডেটাবেসে ফাইলের তথ্য সংরক্ষণ করা যায়নি: ${updateErr.message}`);
       }
 
-      const savedRecord = (updatedRow as SubmissionRecord) || {
-        ...receipt,
+      const savedRecord: SubmissionRecord = {
+        ...((updatedRow as SubmissionRecord) || receipt),
         file_url: fileUrl,
+        publishing_model:
+          (updatedRow as SubmissionRecord | null)?.publishing_model ||
+          receipt.publishing_model ||
+          selectedModel ||
+          null,
       };
       sendSubmissionToGoogleSheet(savedRecord);
 
@@ -372,12 +404,16 @@ export default function AuthorSupportClient() {
       throw new Error(error.message);
     }
 
-    const paidRecord: SubmissionRecord =
-      (updated as SubmissionRecord) || {
-        ...record,
-        payment_status: 'Paid',
-        transaction_id: txId,
-      };
+    const paidRecord: SubmissionRecord = {
+      ...((updated as SubmissionRecord) || record),
+      payment_status: 'Paid',
+      transaction_id: txId,
+      publishing_model:
+        (updated as SubmissionRecord | null)?.publishing_model ||
+        record.publishing_model ||
+        selectedModel ||
+        null,
+    };
 
     sendSubmissionToGoogleSheet(paidRecord);
 
@@ -715,6 +751,11 @@ export default function AuthorSupportClient() {
     e.preventDefault();
     setFormError(null);
 
+    if (!selectedModel) {
+      setFormError('অনুগ্রহ করে একটি প্রকাশনা মডেল নির্বাচন করুন।');
+      return;
+    }
+
     const cleanWhatsapp = whatsapp.replace(/\D/g, '');
     if (cleanWhatsapp.length !== 10) {
       setFormError('অনুগ্রহ করে সঠিক ১০ সংখ্যার হোয়াটসঅ্যাপ নম্বর দিন।');
@@ -748,17 +789,38 @@ export default function AuthorSupportClient() {
         declaration_timestamp: new Date().toISOString(),
       };
 
+      let insertPayload: Record<string, any> = {
+        ...baseInsertPayload,
+        publishing_model: selectedModel,
+        file_url: null,
+      };
+
       let { data: insertedRow, error: insertErr } = await supabase
         .from('author_submissions')
-        .insert({ ...baseInsertPayload, file_url: null })
+        .insert(insertPayload)
         .select('*')
         .single();
 
-      // Graceful fallback if 'file_url' has a NOT NULL constraint in Supabase
-      if (insertErr && insertErr.message?.toLowerCase().includes('file_url')) {
+      // Graceful fallback if 'publishing_model' column does not exist yet in Supabase
+      if (insertErr && insertErr.message?.toLowerCase().includes('publishing_model')) {
+        const { publishing_model: _omit, ...withoutModel } = insertPayload;
+        void _omit;
+        insertPayload = withoutModel;
         const retryRes = await supabase
           .from('author_submissions')
-          .insert({ ...baseInsertPayload, file_url: '' })
+          .insert(insertPayload)
+          .select('*')
+          .single();
+        insertedRow = retryRes.data;
+        insertErr = retryRes.error;
+      }
+
+      // Graceful fallback if 'file_url' has a NOT NULL constraint in Supabase
+      if (insertErr && insertErr.message?.toLowerCase().includes('file_url')) {
+        insertPayload = { ...insertPayload, file_url: '' };
+        const retryRes = await supabase
+          .from('author_submissions')
+          .insert(insertPayload)
           .select('*')
           .single();
         insertedRow = retryRes.data;
@@ -771,7 +833,10 @@ export default function AuthorSupportClient() {
         );
       }
 
-      const submissionRecord = insertedRow as SubmissionRecord;
+      const submissionRecord: SubmissionRecord = {
+        ...(insertedRow as SubmissionRecord),
+        publishing_model: (insertedRow as SubmissionRecord).publishing_model || selectedModel,
+      };
 
       // 3. Create Cashfree v3 payment session for ₹500 via /api/create-cashfree-order
       setStatusMessage('₹৫০০ মূল্যায়ন ফি-এর জন্য ক্যাশফ্রি পেমেন্ট সেশন তৈরি হচ্ছে...');
@@ -1337,6 +1402,49 @@ export default function AuthorSupportClient() {
                   </div>
                 )}
 
+                {/* Publishing Model Dropdown (Required First Field) */}
+                <div className="space-y-2.5">
+                  <div>
+                    <label
+                      htmlFor="publishing-model-select"
+                      className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5"
+                    >
+                      প্রকাশনা মডেল নির্বাচন করুন *
+                    </label>
+                    <div className="relative">
+                      <BookOpenCheck className="w-4 h-4 text-emerald-700 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        id="publishing-model-select"
+                        required
+                        value={selectedModel}
+                        onChange={(e) => {
+                          setSelectedModel(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
+                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white cursor-pointer"
+                      >
+                        <option value="">-- একটি মডেল বেছে নিন --</option>
+                        {PUBLISHING_MODELS.map((model) => (
+                          <option key={model.value} value={model.value}>
+                            {model.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {selectedModel && (() => {
+                    const activeModel = PUBLISHING_MODELS.find((m) => m.value === selectedModel);
+                    if (!activeModel) return null;
+                    return (
+                      <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-950 leading-relaxed">
+                        <span className="font-bold">{activeModel.shortLabel}:</span>{' '}
+                        {activeModel.description}
+                      </div>
+                    );
+                  })()}
+                </div>
+
                 {/* Author Name & WhatsApp */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1572,6 +1680,40 @@ export default function AuthorSupportClient() {
 
       <Footer onOpenPolicy={setActivePolicy} />
       <PolicyModal type={activePolicy} onClose={() => setActivePolicy(null)} />
+
+      {/* Floating WhatsApp FAQ Group Button */}
+      <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 print:hidden">
+        {showWhatsappTooltip && (
+          <div className="flex items-center gap-1.5 rounded-full bg-white border border-stone-200 shadow-lg pl-3.5 pr-2 py-2 text-xs font-semibold text-stone-800 max-w-[230px] sm:max-w-none leading-snug">
+            <a
+              href="https://chat.whatsapp.com/K5brQ2cjU1kKncxAPD276e"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sm:whitespace-nowrap hover:text-emerald-800 transition"
+            >
+              প্রশ্ন আছে? FAQ গ্রুপে যুক্ত হোন
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowWhatsappTooltip(false)}
+              aria-label="লেবেল বন্ধ করুন"
+              className="p-0.5 rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        <a
+          href="https://chat.whatsapp.com/K5brQ2cjU1kKncxAPD276e"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="প্রশ্ন আছে? WhatsApp FAQ গ্রুপে যুক্ত হোন"
+          title="প্রশ্ন আছে? FAQ গ্রুপে যুক্ত হোন"
+          className="w-14 h-14 rounded-full bg-[#25D366] text-white shadow-lg shadow-emerald-950/20 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform duration-200 shrink-0"
+        >
+          <MessageCircle className="w-7 h-7 fill-white/15" />
+        </a>
+      </div>
     </div>
   );
 }
