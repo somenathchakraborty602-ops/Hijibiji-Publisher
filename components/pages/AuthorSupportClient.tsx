@@ -103,7 +103,7 @@ function generateSubmissionCode(): string {
 }
 
 const GOOGLE_SCRIPT_WEBHOOK_URL =
-  'https://script.google.com/macros/s/AKfycbyJXcfwD4BXJdk0hZ6DDDnN4grJu5fgyTeSgLyi-nB8l_4yJr077q6F2wdWtprcQI45zg/exec';
+  'https://script.google.com/macros/s/AKfycbwdNv_77Xw383VDQlL5X5yDFDa6yyAP34hlqVN1nldsURxBlR9GqVyNM7-61j5gYuPLAw/exec';
 
 function sendSubmissionToGoogleSheet(record: {
   submission_code?: string | null;
