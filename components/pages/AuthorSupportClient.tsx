@@ -102,6 +102,38 @@ function generateSubmissionCode(): string {
   return `HJB-ASP-${digits}`;
 }
 
+const GOOGLE_SCRIPT_WEBHOOK_URL =
+  'https://script.google.com/macros/s/AKfycbyJXcfwD4BXJdk0hZ6DDDnN4grJu5fgyTeSgLyi-nB8l_4yJr077q6F2wdWtprcQI45zg/exec';
+
+function sendSubmissionToGoogleSheet(record: {
+  submission_code?: string | null;
+  author_name?: string | null;
+  manuscript_title?: string | null;
+}) {
+  try {
+    const payload = {
+      submission_code: record.submission_code || '',
+      author_name: record.author_name || '',
+      book_title: record.manuscript_title || '',
+      submitted_date: new Date().toISOString().split('T')[0],
+      isbn: 'Applied',
+    };
+
+    void fetch(GOOGLE_SCRIPT_WEBHOOK_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      // Never block or break the user's upload or payment flow
+    });
+  } catch {
+    // Never block or break the user's upload or payment flow
+  }
+}
+
 export default function AuthorSupportClient() {
   // Form fields
   const [authorName, setAuthorName] = useState('');
@@ -197,6 +229,7 @@ export default function AuthorSupportClient() {
           } else {
             updatedRecord = { ...updatedRecord, payment_status: 'Paid', transaction_id: txId };
           }
+          sendSubmissionToGoogleSheet(updatedRecord);
         }
 
         if (!cancelled) {
@@ -294,13 +327,14 @@ export default function AuthorSupportClient() {
         throw new Error(`ডেটাবেসে ফাইলের তথ্য সংরক্ষণ করা যায়নি: ${updateErr.message}`);
       }
 
+      const savedRecord = (updatedRow as SubmissionRecord) || {
+        ...receipt,
+        file_url: fileUrl,
+      };
+      sendSubmissionToGoogleSheet(savedRecord);
+
       setUploadedFileName(manuscriptFile.name);
-      setReceipt(
-        (updatedRow as SubmissionRecord) || {
-          ...receipt,
-          file_url: fileUrl,
-        }
-      );
+      setReceipt(savedRecord);
       setManuscriptFile(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
@@ -338,13 +372,16 @@ export default function AuthorSupportClient() {
       throw new Error(error.message);
     }
 
-    return (
+    const paidRecord: SubmissionRecord =
       (updated as SubmissionRecord) || {
         ...record,
         payment_status: 'Paid',
         transaction_id: txId,
-      }
-    );
+      };
+
+    sendSubmissionToGoogleSheet(paidRecord);
+
+    return paidRecord;
   };
 
   const verifyCashfreeOrderStatus = async (
