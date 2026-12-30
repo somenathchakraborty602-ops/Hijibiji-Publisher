@@ -170,6 +170,7 @@ export default function AuthorSupportClient() {
   const [pageOrWordCount, setPageOrWordCount] = useState('');
   const [manuscriptFile, setManuscriptFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [termsAgreed, setTermsAgreed] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
 
   // Submission / Payment / Receipt state
@@ -750,6 +751,11 @@ export default function AuthorSupportClient() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+
+    if (!termsAgreed) {
+      setFormError('সাবমিট করার আগে অনুগ্রহ করে নিয়মাবলিতে সম্মতি দিন।');
+      return;
+    }
 
     if (!selectedModel) {
       setFormError('অনুগ্রহ করে একটি প্রকাশনা মডেল নির্বাচন করুন।');
@@ -1402,6 +1408,39 @@ export default function AuthorSupportClient() {
                   </div>
                 )}
 
+                {/* Mandatory Terms & Agreement Consent Checkbox (Top of Form) */}
+                <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <input
+                      id="terms-agreement-checkbox"
+                      type="checkbox"
+                      required
+                      checked={termsAgreed}
+                      onChange={(e) => {
+                        setTermsAgreed(e.target.checked);
+                        if (formError) setFormError(null);
+                      }}
+                      className="mt-1 w-4 h-4 rounded border-stone-400 text-emerald-800 accent-emerald-800 focus:ring-emerald-700 cursor-pointer shrink-0"
+                    />
+                    <label
+                      htmlFor="terms-agreement-checkbox"
+                      className="text-xs sm:text-sm font-medium text-stone-800 leading-relaxed cursor-pointer"
+                    >
+                      আমি পাণ্ডুলিপি সাবমিট করার আগে{' '}
+                      <a
+                        href="https://docs.google.com/document/d/1b2XX5VSM4ZBB4xq1ULnmyqhZZiEfM43y1GwbLRWdTMY/edit?usp=sharing"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="underline font-bold text-emerald-900 hover:text-emerald-700 transition"
+                      >
+                        নিয়মাবলি ও শর্তাবলি (Terms &amp; Guidelines)
+                      </a>{' '}
+                      ভালোভাবে পড়েছি এবং বুঝেছি। আমার কোনো প্রশ্ন থাকলে নিচের WhatsApp বাটনে ক্লিক করে FAQ গ্রুপে জেনে নেবো।
+                    </label>
+                  </div>
+                </div>
+
                 {/* Publishing Model Dropdown (Required First Field) */}
                 <div className="space-y-2.5">
                   <div>
@@ -1582,7 +1621,7 @@ export default function AuthorSupportClient() {
                 <div className="pt-1 space-y-2.5">
                   <button
                     type="submit"
-                    disabled={!consentChecked || submitting}
+                    disabled={!termsAgreed || !consentChecked || submitting}
                     className="w-full py-3.5 px-6 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Lock className="w-4 h-4 text-amber-300 shrink-0" />
