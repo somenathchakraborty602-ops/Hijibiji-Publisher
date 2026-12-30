@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   BookOpenCheck,
-  Megaphone,
-  Award,
-  FileCheck2,
+  BookOpen,
+  Feather,
+  Globe,
+  Copyright,
   ShieldCheck,
-  Sparkles,
   UploadCloud,
   FileText,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
   Lock,
   ExternalLink,
   ArrowLeft,
+  ArrowDown,
   User,
   Phone,
   Mail,
@@ -33,8 +35,17 @@ import { Footer } from '@/components/Footer';
 import { PolicyModal, PolicyType } from '@/components/PolicyModal';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase';
 
-const EVALUATION_FEE = 500;
+const ANKUR_FEE = 690;
+const AGRODUT_RATE_PER_PAGE = 50;
+const AGRODUT_MIN_PAGES = 32;
+const AGRODUT_DEFAULT_PAGES = 64;
+const SOHOJATRI_POEM_RATE = 50;
+const SOHOJATRI_PROSE_RATE = 300;
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
+
+function formatINR(amount: number): string {
+  return `₹${amount.toLocaleString('en-IN')}`;
+}
 
 const GENRE_OPTIONS = [
   'উপন্যাস',
@@ -48,19 +59,72 @@ const PUBLISHING_MODELS = [
     value: 'Ankur',
     label: 'অঙ্কুর — নিজস্ব গতিতে স্বপ্ন প্রকাশ',
     shortLabel: 'অঙ্কুর',
+    englishLabel: 'Ankur',
+    tagline: 'নিজস্ব গতিতে স্বপ্ন প্রকাশ',
     description: 'ধীরেসুস্থে ও সহজ শর্তে নিজের বই প্রকাশ করতে চান এমন লেখকদের জন্য।',
+    stampImage: '/assets/stamps/ankur.png',
+    stampAlt: 'অঙ্কুর (Ankur) প্রকাশনা মডেলের ভিন্টেজ স্ট্যাম্প প্রতীক',
+    bullets: [
+      'অনবোর্ডিং ও মূল্যায়ন ফি: ₹৬৯০',
+      '৯০ দিনের প্রোমোশন ক্যাম্পেইন',
+      '২টি কমপ্লিমেন্টারি কপি • ১০% রয়্যালটি',
+      '৩ মাসে কাজ শুরু না হলে ফি রিফান্ড',
+    ],
   },
   {
     value: 'Agrodut',
     label: 'অগ্রদূত — দ্রুত প্রকাশে প্রফেশনাল হাত',
     shortLabel: 'অগ্রদূত',
+    englishLabel: 'Agrodut',
+    tagline: 'দ্রুত প্রকাশে প্রফেশনাল হাত',
     description: 'প্রফেশনাল এডিটিং, কভার ও দ্রুত প্রোডাকশনে বই প্রকাশের জন্য।',
+    stampImage: '/assets/stamps/agrodut.png',
+    stampAlt: 'অগ্রদূত (Agrodut) প্রকাশনা মডেলের ভিন্টেজ স্ট্যাম্প প্রতীক',
+    bullets: [
+      'প্রতি পাতা মাত্র ₹৫০ (সব খরচ সহ)',
+      '৩০ দিনে প্রিন্টে প্রেরণ • ৫টি লেখক কপি',
+      'নিট উদ্বৃত্তের ৪০% রয়্যালটি',
+      'কভার, প্রুফ, DTP ও ISBN সহ',
+    ],
   },
   {
     value: 'Sohojatri',
     label: 'সহযাত্রী — যৌথ সাহিত্যযাত্রার আঙিনা',
     shortLabel: 'সহযাত্রী',
+    englishLabel: 'Sahojatri',
+    tagline: 'যৌথ সাহিত্যযাত্রার আঙিনা',
     description: 'যৌথ সংকলন ও কো-পাবলিশিং সাহিত্যযাত্রার জন্য।',
+    stampImage: '/assets/stamps/sohojatri.png',
+    stampAlt: 'সহযাত্রী (Sahojatri) প্রকাশনা মডেলের ভিন্টেজ স্ট্যাম্প প্রতীক',
+    bullets: [
+      'কবিতা ₹৫০/টি | গদ্য ₹৩০০/১৫০০ শব্দ',
+      'যৌথ সংকলন ও POD মুদ্রণ',
+      '১টি কমপ্লিমেন্টারি কপি + সার্টিফিকেট',
+      '৩ মাসে ‘অগ্রদূত’-এ ফি অ্যাডজাস্টমেন্ট',
+    ],
+  },
+] as const;
+
+const COMMON_FEATURES = [
+  {
+    title: '১০০% প্রকাশনা ব্যয় বহন',
+    detail: 'ISBN, প্রুফরিডিং, কভার ডিজাইন, ডিটিপি',
+    icon: ShieldCheck,
+  },
+  {
+    title: 'Print-on-Demand (POD)',
+    detail: 'বাল্ক ছাপার চাপ নেই',
+    icon: Printer,
+  },
+  {
+    title: 'নিজস্ব অনলাইন পোর্টাল',
+    detail: 'hijibiji.ai.studio-তে বিক্রয় ও ট্র্যাকিং',
+    icon: Globe,
+  },
+  {
+    title: 'মূল কপিরাইট লেখকের',
+    detail: '১০০% মেধাস্বত্ব মালিকানা',
+    icon: Copyright,
   },
 ] as const;
 
@@ -73,6 +137,7 @@ interface SubmissionRecord {
   manuscript_title: string;
   genre: string;
   publishing_model?: string | null;
+  amount?: number | null;
   page_or_word_count?: string | null;
   file_url?: string | null;
   payment_status: string;
@@ -82,6 +147,17 @@ interface SubmissionRecord {
   refund_deadline?: string;
   declaration_accepted?: boolean | null;
   declaration_timestamp?: string | null;
+}
+
+function getRecordAmount(record?: SubmissionRecord | null): number | null {
+  if (!record) return null;
+  if (typeof record.amount === 'number' && Number.isFinite(record.amount) && record.amount > 0) {
+    return record.amount;
+  }
+  if (record.publishing_model === 'Ankur') {
+    return ANKUR_FEE;
+  }
+  return null;
 }
 
 async function ensureCashfreeSdkLoaded(): Promise<NonNullable<Window['Cashfree']>> {
@@ -133,6 +209,7 @@ function sendSubmissionToGoogleSheet(record: {
   author_name?: string | null;
   manuscript_title?: string | null;
   publishing_model?: string | null;
+  amount?: number | null;
 }) {
   try {
     const payload = {
@@ -142,6 +219,10 @@ function sendSubmissionToGoogleSheet(record: {
       submitted_date: new Date().toISOString().split('T')[0],
       isbn: 'Applied',
       publishing_model: record.publishing_model || '',
+      amount:
+        typeof record.amount === 'number' && Number.isFinite(record.amount)
+          ? record.amount
+          : 0,
     };
 
     void fetch(GOOGLE_SCRIPT_WEBHOOK_URL, {
@@ -162,6 +243,10 @@ function sendSubmissionToGoogleSheet(record: {
 export default function AuthorSupportClient() {
   // Form fields
   const [selectedModel, setSelectedModel] = useState('');
+  const [agrodutPages, setAgrodutPages] = useState<string>(String(AGRODUT_DEFAULT_PAGES));
+  const [sohojatriType, setSohojatriType] = useState<'poem' | 'prose'>('poem');
+  const [sohojatriPoemCount, setSohojatriPoemCount] = useState<string>('1');
+  const [sohojatriProseSlots, setSohojatriProseSlots] = useState<string>('1');
   const [authorName, setAuthorName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -172,6 +257,31 @@ export default function AuthorSupportClient() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
+
+  // Derived dynamic pricing based on selected model
+  const parsedAgrodutPages = parseInt(agrodutPages, 10);
+  const validAgrodutPages =
+    Number.isFinite(parsedAgrodutPages) && parsedAgrodutPages >= AGRODUT_MIN_PAGES
+      ? parsedAgrodutPages
+      : 0;
+  const parsedPoemCount = parseInt(sohojatriPoemCount, 10);
+  const validPoemCount =
+    Number.isFinite(parsedPoemCount) && parsedPoemCount >= 1 ? parsedPoemCount : 0;
+  const parsedProseSlots = parseInt(sohojatriProseSlots, 10);
+  const validProseSlots =
+    Number.isFinite(parsedProseSlots) && parsedProseSlots >= 1 ? parsedProseSlots : 0;
+
+  const calculatedAmount =
+    selectedModel === 'Ankur'
+      ? ANKUR_FEE
+      : selectedModel === 'Agrodut'
+        ? validAgrodutPages * AGRODUT_RATE_PER_PAGE
+        : selectedModel === 'Sohojatri'
+          ? sohojatriType === 'poem'
+            ? validPoemCount * SOHOJATRI_POEM_RATE
+            : validProseSlots * SOHOJATRI_PROSE_RATE
+          : 0;
+  const formattedAmount = calculatedAmount > 0 ? formatINR(calculatedAmount) : '';
 
   // Submission / Payment / Receipt state
   const [submitting, setSubmitting] = useState(false);
@@ -363,6 +473,10 @@ export default function AuthorSupportClient() {
           receipt.publishing_model ||
           selectedModel ||
           null,
+        amount:
+          (updatedRow as SubmissionRecord | null)?.amount ??
+          receipt.amount ??
+          (calculatedAmount > 0 ? calculatedAmount : null),
       };
       sendSubmissionToGoogleSheet(savedRecord);
 
@@ -414,6 +528,10 @@ export default function AuthorSupportClient() {
         record.publishing_model ||
         selectedModel ||
         null,
+      amount:
+        (updated as SubmissionRecord | null)?.amount ??
+        record.amount ??
+        (calculatedAmount > 0 ? calculatedAmount : null),
     };
 
     sendSubmissionToGoogleSheet(paidRecord);
@@ -729,7 +847,7 @@ export default function AuthorSupportClient() {
 
       if (!targetRecord) {
         setRecoveryError(
-          'এই আবেদনটির ₹৫০০ পেমেন্ট এখনো পরিশোধিত (Paid) হিসেবে নথিভুক্ত হয়নি। পেমেন্ট সম্পন্ন করে আবার চেষ্টা করুন।'
+          'এই আবেদনটির পেমেন্ট এখনো পরিশোধিত (Paid) হিসেবে নথিভুক্ত হয়নি। পেমেন্ট সম্পন্ন করে আবার চেষ্টা করুন।'
         );
         return;
       }
@@ -762,6 +880,34 @@ export default function AuthorSupportClient() {
       return;
     }
 
+    if (selectedModel === 'Agrodut') {
+      if (!Number.isFinite(parsedAgrodutPages) || parsedAgrodutPages < AGRODUT_MIN_PAGES) {
+        setFormError(
+          `অগ্রদূত মডেলের জন্য আনুমানিক পৃষ্ঠা সংখ্যা কমপক্ষে ${AGRODUT_MIN_PAGES} হতে হবে।`
+        );
+        return;
+      }
+    }
+
+    if (selectedModel === 'Sohojatri') {
+      if (sohojatriType === 'poem' && (!Number.isFinite(parsedPoemCount) || parsedPoemCount < 1)) {
+        setFormError('অনুগ্রহ করে কমপক্ষে ১টি কবিতার সংখ্যা দিন।');
+        return;
+      }
+      if (
+        sohojatriType === 'prose' &&
+        (!Number.isFinite(parsedProseSlots) || parsedProseSlots < 1)
+      ) {
+        setFormError('অনুগ্রহ করে কমপক্ষে ১টি গদ্য / প্রবন্ধ স্লটের সংখ্যা দিন।');
+        return;
+      }
+    }
+
+    if (calculatedAmount <= 0) {
+      setFormError('সঠিক প্যাকেজ মূল্য নির্ধারণ করা যায়নি। অনুগ্রহ করে তথ্য যাচাই করুন।');
+      return;
+    }
+
     const cleanWhatsapp = whatsapp.replace(/\D/g, '');
     if (cleanWhatsapp.length !== 10) {
       setFormError('অনুগ্রহ করে সঠিক ১০ সংখ্যার হোয়াটসঅ্যাপ নম্বর দিন।');
@@ -781,7 +927,7 @@ export default function AuthorSupportClient() {
       const submissionCode = generateSubmissionCode();
 
       // 2. Insert record into Supabase 'author_submissions' table with payment_status: 'Pending'
-      //    (Manuscript file will be uploaded in Step 2 after successful ₹500 payment)
+      //    (Manuscript file will be uploaded in Step 2 after successful payment)
       const baseInsertPayload = {
         submission_code: submissionCode,
         author_name: authorName.trim(),
@@ -798,39 +944,43 @@ export default function AuthorSupportClient() {
       let insertPayload: Record<string, any> = {
         ...baseInsertPayload,
         publishing_model: selectedModel,
+        amount: calculatedAmount,
         file_url: null,
       };
 
-      let { data: insertedRow, error: insertErr } = await supabase
-        .from('author_submissions')
-        .insert(insertPayload)
-        .select('*')
-        .single();
+      let insertedRow: any = null;
+      let insertErr: any = null;
 
-      // Graceful fallback if 'publishing_model' column does not exist yet in Supabase
-      if (insertErr && insertErr.message?.toLowerCase().includes('publishing_model')) {
-        const { publishing_model: _omit, ...withoutModel } = insertPayload;
-        void _omit;
-        insertPayload = withoutModel;
-        const retryRes = await supabase
+      // Safe insert with graceful fallback if optional columns ('publishing_model', 'amount')
+      // are missing or 'file_url' has a NOT NULL constraint in Supabase.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const res = await supabase
           .from('author_submissions')
           .insert(insertPayload)
           .select('*')
           .single();
-        insertedRow = retryRes.data;
-        insertErr = retryRes.error;
-      }
+        insertedRow = res.data;
+        insertErr = res.error;
+        if (!insertErr) break;
 
-      // Graceful fallback if 'file_url' has a NOT NULL constraint in Supabase
-      if (insertErr && insertErr.message?.toLowerCase().includes('file_url')) {
-        insertPayload = { ...insertPayload, file_url: '' };
-        const retryRes = await supabase
-          .from('author_submissions')
-          .insert(insertPayload)
-          .select('*')
-          .single();
-        insertedRow = retryRes.data;
-        insertErr = retryRes.error;
+        const errMsg = (insertErr.message || '').toLowerCase();
+        if (errMsg.includes('publishing_model') && 'publishing_model' in insertPayload) {
+          const { publishing_model: _omitModel, ...rest } = insertPayload;
+          void _omitModel;
+          insertPayload = rest;
+          continue;
+        }
+        if (errMsg.includes('amount') && 'amount' in insertPayload) {
+          const { amount: _omitAmount, ...rest } = insertPayload;
+          void _omitAmount;
+          insertPayload = rest;
+          continue;
+        }
+        if (errMsg.includes('file_url') && insertPayload.file_url === null) {
+          insertPayload = { ...insertPayload, file_url: '' };
+          continue;
+        }
+        break;
       }
 
       if (insertErr || !insertedRow) {
@@ -842,14 +992,21 @@ export default function AuthorSupportClient() {
       const submissionRecord: SubmissionRecord = {
         ...(insertedRow as SubmissionRecord),
         publishing_model: (insertedRow as SubmissionRecord).publishing_model || selectedModel,
+        amount:
+          typeof (insertedRow as SubmissionRecord).amount === 'number' &&
+          (insertedRow as SubmissionRecord).amount! > 0
+            ? (insertedRow as SubmissionRecord).amount
+            : calculatedAmount,
       };
 
-      // 3. Create Cashfree v3 payment session for ₹500 via /api/create-cashfree-order
-      setStatusMessage('₹৫০০ মূল্যায়ন ফি-এর জন্য ক্যাশফ্রি পেমেন্ট সেশন তৈরি হচ্ছে...');
+      // 3. Create Cashfree v3 payment session for the dynamic calculated amount
+      setStatusMessage(
+        `${formatINR(calculatedAmount)} পেমেন্টের জন্য ক্যাশফ্রি পেমেন্ট সেশন তৈরি হচ্ছে...`
+      );
       const returnUrl = `${window.location.origin}/author-support?submission_code=${submissionCode}`;
       const cfPayload = {
         order_id: submissionCode,
-        order_amount: EVALUATION_FEE,
+        order_amount: calculatedAmount,
         customer_name: authorName.trim(),
         customer_phone: cleanWhatsapp,
         customer_email: email.trim(),
@@ -932,53 +1089,17 @@ export default function AuthorSupportClient() {
     }
   };
 
-  const programTermsCards = [
-    {
-      num: '০১',
-      title: 'বই ছাপানো ও ISBN ফ্রি',
-      subtitle: 'Zero Publishing & ISBN Cost',
-      desc: 'বই প্রকাশনা, কভার ডিজাইন, পেজ সেটিং, ISBN রেজিস্ট্রেশন বা প্রিন্টিংয়ের জন্য লেখকের কাছ থেকে কোনো প্রকাশনা মূল্য নেওয়া হয় না।',
-      icon: BookOpenCheck,
-    },
-    {
-      num: '০২',
-      title: '৯০ দিনের লঞ্চ ক্যাম্পেইন ও প্রমোশন',
-      subtitle: 'Dedicated Web Page & Print-on-Demand',
-      desc: 'আপনার পাণ্ডুলিপিটি এডিটোরিয়াল বোর্ডের মাধ্যমে মূল্যায়ন ও প্রয়োজনীয় পরিমার্জন করে আমরা ৯০ দিনের একটি পূর্ণাঙ্গ প্রমোশন চালাব। প্রচারের সুবিধার্থে আপনার বইয়ের জন্য একটি ডেডিকেটেড ওয়েব পেজ তৈরি করা হবে এবং পাঠকের চাহিদা (Pre-booking/Demand) অনুযায়ী বই ছাপানো হবে।',
-      icon: Megaphone,
-    },
-    {
-      num: '০৩',
-      title: 'লেখকের প্রাপ্য ও রয়্যালটি',
-      subtitle: 'Author Copies & 10% Royalty',
-      desc: 'বই প্রকাশিত হলে আপনি ২টি সৌজন্য কপি পাবেন, অতিরিক্ত কপিতে ৩০% ছাড় এবং বই বিক্রির লভ্যাংশের ১০% রয়্যালটি পাবেন।',
-      icon: Award,
-    },
-    {
-      num: '০৪',
-      title: 'লঞ্চ ও এডিটোরিয়াল সেটআপ',
-      subtitle: 'Editorial Review & Proof Checking',
-      desc: 'এডিটোরিয়াল রিভিউ এবং প্রোফেশনাল প্রুফ চেকিং করা হবে। বইয়ের ডেডিকেটেড ওয়েব পেজ তৈরি করা হবে এবং আপনার বইয়ের প্রচার শুরু করা হবে।',
-      icon: FileCheck2,
-    },
-    {
-      num: '০৫',
-      title: 'এককালীন ₹৫০০ ও ৯০ দিনের রিফান্ড গ্যারান্টি',
-      subtitle: 'No Hidden Charges · 100% Refundable',
-      desc: 'এককালীন ₹৫০০ প্রযোজ্য (এরপর আর কোনো লুকানো খরচ নেই)। আপনার পাণ্ডুলিপি মূল্যায়নের পর কোনো কারণে যদি ৯০ দিনের মধ্যে অনলাইন প্রমোশন শুরু করা না হয়, তবে পুরো টাকাটাই ফেরতযোগ্য।',
-      icon: ShieldCheck,
-    },
-    {
-      num: '০৬',
-      title: 'আমাদের সম্পাদকীয় দৃষ্টিভঙ্গি',
-      subtitle: 'Reader-Ready Enhancement',
-      desc: "আমাদের মূল্যায়নের উদ্দেশ্য কোনো লেখাকে 'যোগ্য' বা 'অযোগ্য' বলে বিচার করা নয়; বরং আপনার পাণ্ডুলিপিটিকে আরও পাঠযোগ্য করে তুলে সঠিক পাঠকের কাছে পৌঁছে দেওয়া।",
-      icon: Sparkles,
-    },
-  ];
+  const handleSelectModelAndScroll = (modelValue: string) => {
+    setSelectedModel(modelValue);
+    if (formError) setFormError(null);
+    const formEl = document.getElementById('submission-form-section');
+    if (formEl) {
+      formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-amber-50/30 text-stone-900">
+    <div className="min-h-screen flex flex-col bg-[#FAF6F0] text-[#2B1512]">
       <Navbar
         cartCount={cartCount}
         onOpenCart={() => {
@@ -987,40 +1108,105 @@ export default function AuthorSupportClient() {
         activePath="/author-support"
       />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex-1 w-full space-y-8 sm:space-y-10">
-        {/* Back link */}
-        <div className="flex items-center justify-between gap-4">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-emerald-800 transition"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>হোমপেজে ফিরে যান</span>
-          </Link>
-          <span className="text-xs text-stone-500 hidden sm:inline">
-            হিজিবিজি পাবলিশার্স · Author Launch & Support Program
-          </span>
-        </div>
+      {/* 1. HERO BANNER — Deep Maroon & Antique Gold Literary Canvas */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#4A0E0E] via-[#3B0A0A] to-[#2B0808] text-[#FAF6F0] border-b border-[#D4A34D]/35">
+        {/* Subtle literary vignette & gold ambient glow */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage:
+              'radial-gradient(ellipse at 50% 35%, rgba(212, 163, 77, 0.16), transparent 62%), radial-gradient(circle at 12% 20%, rgba(120, 28, 28, 0.45), transparent 45%), radial-gradient(circle at 88% 80%, rgba(20, 3, 3, 0.65), transparent 52%)',
+          }}
+        />
+        {/* Subtle decorative corner book & quill motifs matching reference */}
+        <BookOpen
+          aria-hidden="true"
+          className="hidden md:block absolute left-8 lg:left-16 top-12 w-20 h-20 text-[#D4A34D]/20 -rotate-12 pointer-events-none"
+          strokeWidth={1.1}
+        />
+        <Feather
+          aria-hidden="true"
+          className="hidden md:block absolute right-8 lg:right-16 top-10 w-20 h-20 text-[#D4A34D]/25 rotate-12 pointer-events-none"
+          strokeWidth={1.1}
+        />
+        <BookOpen
+          aria-hidden="true"
+          className="hidden lg:block absolute right-24 bottom-16 w-14 h-14 text-[#D4A34D]/15 rotate-[14deg] pointer-events-none"
+          strokeWidth={1.1}
+        />
 
-        {/* Hero Banner (Emerald & Gold Publishing Theme) */}
-        <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-emerald-950 via-emerald-900 to-amber-900/90 text-white shadow-xl border border-emerald-900/20 px-6 py-8 sm:px-10 sm:py-12">
-          <div
-            className="absolute inset-0 opacity-30 pointer-events-none"
-            style={{
-              backgroundImage:
-                'radial-gradient(circle at 85% 20%, rgba(251, 191, 36, 0.45), transparent 50%), radial-gradient(circle at 12% 85%, rgba(16, 185, 129, 0.35), transparent 45%)',
-            }}
-          />
-          <div className="relative z-10 max-w-3xl space-y-3">
-            <p className="text-xs sm:text-sm font-semibold text-amber-300 tracking-wide">
-              হিজিবিজি পাবলিশার্স · Author Launch & Support Program
-            </p>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-serif-bn leading-tight [text-wrap:balance]">
-              আপনার মৌলিক পাণ্ডুলিপি পৌঁছে যাক বইপ্রেমী পাঠকের হাতে
+        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-20 sm:pt-8 sm:pb-24">
+          {/* Quiet back link inside hero top edge */}
+          <div className="flex items-center justify-between gap-4 mb-8 sm:mb-10">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#F1DEC0]/85 hover:text-[#E5B85B] transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>হোমপেজে ফিরে যান</span>
+            </Link>
+            <span className="text-xs text-[#E5B85B]/80 hidden sm:inline tracking-wide">
+              hijibiji.ai.studio · ২০২৭ সংস্করণ
+            </span>
+          </div>
+
+          <div className="max-w-3xl mx-auto text-center space-y-4 sm:space-y-5">
+            {/* Subtle brand line + antique gold hairline ornament */}
+            <div className="space-y-2.5">
+              <p className="text-xs sm:text-sm font-semibold text-[#F1DEC0] tracking-[0.08em]">
+                হিজিবিজি পাবলিশার <span className="text-[#D4A34D] mx-1.5">|</span> HIJIBIJI PUBLISHER
+              </p>
+              <div className="flex items-center justify-center gap-3" aria-hidden="true">
+                <span className="h-px w-12 sm:w-20 bg-gradient-to-r from-transparent to-[#D4A34D]/80" />
+                <span className="w-1.5 h-1.5 rotate-45 bg-[#D4A34D]" />
+                <span className="h-px w-12 sm:w-20 bg-gradient-to-l from-transparent to-[#D4A34D]/80" />
+              </div>
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-serif-bn text-[#E5B85B] leading-[1.22] tracking-[0.01em] [text-wrap:balance] drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)]">
+              আপনার পাণ্ডুলিপি কি ড্রয়ারে জমা পড়ে আছে?
             </h1>
-            <p className="text-sm sm:text-base text-emerald-100/90 leading-relaxed max-w-2xl">
-              নতুন ও প্রতিভাবান বাংলা লেখকদের পাশে দাঁড়াতে আমাদের বিশেষ উদ্যোগ। নিচে কর্মসূচির ৬টি স্পষ্ট নিয়মাবলী পড়ে আপনার পাণ্ডুলিপি জমা দিন।
+
+            <p className="text-base sm:text-lg md:text-xl text-[#FAF6F0]/95 font-medium leading-relaxed max-w-2xl mx-auto">
+              সাহিত্য ও সাহিত্যিকদের জন্য ২০২৭-এর সম্পূর্ণ নতুন তিনটি পথ...
             </p>
+          </div>
+        </div>
+      </section>
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pb-16 sm:pb-20 flex-1 w-full">
+        {/* 2. COMMON FEATURES BAR (Overlapping bottom of Hero) */}
+        <section
+          aria-label="সব মডেলে কমন সুবিধা"
+          className="relative z-20 -mt-12 sm:-mt-14 mb-12 sm:mb-16"
+        >
+          <div className="bg-[#FFFDF9] rounded-2xl border border-[#D8C3A5] shadow-[0_14px_36px_rgba(43,8,8,0.10)] p-5 sm:p-6">
+            <p className="text-center text-xs sm:text-sm font-bold text-[#5A1313] mb-4 tracking-wide">
+              সব মডেলে কমন সুবিধা:
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-0 lg:divide-x lg:divide-[#E5D5BC]">
+              {COMMON_FEATURES.map((feat) => {
+                const IconComp = feat.icon;
+                return (
+                  <div
+                    key={feat.title}
+                    className="flex items-start gap-3 px-2 sm:px-4 py-1"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#FAF0DC] border border-[#DFC7A0] text-[#5A1313] flex items-center justify-center shrink-0 mt-0.5">
+                      <IconComp className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold font-serif-bn text-[#3D1212] leading-snug">
+                        {feat.title}
+                      </h2>
+                      <p className="text-xs text-[#6B503B] leading-relaxed mt-0.5">
+                        {feat.detail}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
 
@@ -1028,95 +1214,114 @@ export default function AuthorSupportClient() {
         {receipt ? (
           !receipt.file_url || !receipt.file_url.trim() ? (
             /* STEP 2A: THANK YOU & POST-PAYMENT MANUSCRIPT UPLOAD SCREEN */
-            <section className="max-w-2xl mx-auto bg-white rounded-3xl border border-emerald-200 shadow-xl overflow-hidden">
-              <div className="bg-gradient-to-r from-emerald-900 to-emerald-800 px-6 py-7 text-center text-white space-y-2">
-                <div className="w-16 h-16 rounded-full bg-white/15 border border-amber-300/60 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-9 h-9 text-amber-300" />
+            <section className="max-w-2xl mx-auto bg-[#FFFDF9] rounded-2xl border border-[#D8C3A5] shadow-[0_14px_40px_rgba(43,8,8,0.10)] overflow-hidden">
+              <div className="bg-gradient-to-r from-[#4A0E0E] to-[#340A0A] px-6 py-7 text-center text-[#FAF6F0] space-y-2 border-b border-[#D4A34D]/40">
+                <div className="w-16 h-16 rounded-full bg-white/10 border border-[#E5B85B]/70 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-9 h-9 text-[#E5B85B]" />
                 </div>
-                <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                <p className="text-xs font-bold tracking-wider text-[#E5B85B]">
                   ধাপ ২ / ২ · পাণ্ডুলিপি আপলোড
                 </p>
                 <h2 className="text-2xl font-bold font-serif-bn">
                   পেমেন্ট সফল হয়েছে! এবার আপনার পাণ্ডুলিপি আপলোড করুন
                 </h2>
-                <p className="text-xs sm:text-sm text-emerald-100">
-                  আপনার ₹৫০০ মূল্যায়ন ফি গৃহীত হয়েছে। নিচে আপনার পাণ্ডুলিপির MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করে আবেদন সম্পূর্ণ করুন।
+                <p className="text-xs sm:text-sm text-[#F1DEC0]/90">
+                  {(() => {
+                    const paidAmt = getRecordAmount(receipt);
+                    return paidAmt
+                      ? `আপনার ${formatINR(paidAmt)} পেমেন্ট গৃহীত হয়েছে। নিচে আপনার পাণ্ডুলিপির MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করে আবেদন সম্পূর্ণ করুন।`
+                      : 'আপনার পেমেন্ট গৃহীত হয়েছে। নিচে আপনার পাণ্ডুলিপির MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করে আবেদন সম্পূর্ণ করুন।';
+                  })()}
                 </p>
               </div>
 
               <div className="p-6 sm:p-8 space-y-6">
                 {/* Primary IDs */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200 p-4">
-                    <p className="text-xs font-semibold text-emerald-800">Submission ID</p>
-                    <p className="text-lg font-bold font-mono text-emerald-950 mt-1 tabular-nums">
+                  <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4">
+                    <p className="text-xs font-semibold text-[#5A1313]">Submission ID</p>
+                    <p className="text-lg font-bold font-mono text-[#2B0808] mt-1 tabular-nums">
                       {receipt.submission_code}
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-4">
-                    <p className="text-xs font-semibold text-amber-900">Transaction ID</p>
-                    <p className="text-sm sm:text-base font-bold font-mono text-stone-900 mt-1 break-all tabular-nums">
+                  <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4">
+                    <p className="text-xs font-semibold text-[#7A5423]">Transaction ID</p>
+                    <p className="text-sm sm:text-base font-bold font-mono text-[#2B1512] mt-1 break-all tabular-nums">
                       {receipt.transaction_id || 'VERIFIED'}
                     </p>
                   </div>
                 </div>
 
                 {/* Details summary */}
-                <div className="rounded-2xl border border-stone-200 divide-y divide-stone-100 text-sm">
+                <div className="rounded-xl border border-[#E5D5BC] divide-y divide-[#EFE3D0] text-sm bg-white">
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">লেখকের নাম</span>
-                    <span className="font-semibold text-stone-900 text-right">
+                    <span className="text-[#6B503B]">লেখকের নাম</span>
+                    <span className="font-semibold text-[#2B1512] text-right">
                       {receipt.author_name}
                     </span>
                   </div>
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">পাণ্ডুলিপির শিরোনাম</span>
-                    <span className="font-semibold font-serif-bn text-stone-900 text-right">
+                    <span className="text-[#6B503B]">পাণ্ডুলিপির শিরোনাম</span>
+                    <span className="font-semibold font-serif-bn text-[#2B1512] text-right">
                       {receipt.manuscript_title}
                     </span>
                   </div>
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">বিভাগ</span>
-                    <span className="font-semibold text-stone-900 text-right">
+                    <span className="text-[#6B503B]">বিভাগ</span>
+                    <span className="font-semibold text-[#2B1512] text-right">
                       {receipt.genre}
                     </span>
                   </div>
+                  {receipt.publishing_model && (
+                    <div className="px-4 py-3 flex justify-between gap-4">
+                      <span className="text-[#6B503B]">প্রকাশনা মডেল</span>
+                      <span className="font-semibold text-[#5A1313] text-right">
+                        {PUBLISHING_MODELS.find((m) => m.value === receipt.publishing_model)
+                          ?.shortLabel || receipt.publishing_model}
+                      </span>
+                    </div>
+                  )}
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">পেমেন্ট স্ট্যাটাস</span>
-                    <span className="font-bold text-emerald-800 tabular-nums">₹৫০০ (Paid)</span>
+                    <span className="text-[#6B503B]">পেমেন্ট স্ট্যাটাস</span>
+                    <span className="font-bold text-emerald-800 tabular-nums">
+                      {(() => {
+                        const paidAmt = getRecordAmount(receipt);
+                        return paidAmt ? `${formatINR(paidAmt)} (Paid)` : 'Paid';
+                      })()}
+                    </span>
                   </div>
                 </div>
 
                 {/* Post-payment .doc / .docx / .pdf File Upload Form */}
                 <form onSubmit={handleManuscriptUpload} className="space-y-4">
                   <div className="space-y-2">
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212]">
                       পাণ্ডুলিপি ফাইল আপলোড করুন (MS Word বা PDF ফাইল (.doc / .docx / .pdf), সর্বোচ্চ 10MB) *
                     </label>
 
-                    <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-800/40 bg-emerald-50/50 hover:bg-emerald-50/90 px-5 py-7 text-center cursor-pointer transition">
-                      <div className="w-12 h-12 rounded-2xl bg-white border border-emerald-200 text-emerald-800 flex items-center justify-center shadow-2xs">
+                    <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#BFA482] bg-[#FAF3E6]/70 hover:bg-[#FAF3E6] px-5 py-7 text-center cursor-pointer transition">
+                      <div className="w-12 h-12 rounded-xl bg-white border border-[#D8C3A5] text-[#5A1313] flex items-center justify-center shadow-2xs">
                         {manuscriptFile ? (
-                          <FileText className="w-6 h-6 text-emerald-700" />
+                          <FileText className="w-6 h-6 text-[#5A1313]" />
                         ) : (
-                          <UploadCloud className="w-6 h-6 text-emerald-800" />
+                          <UploadCloud className="w-6 h-6 text-[#5A1313]" />
                         )}
                       </div>
                       {manuscriptFile ? (
                         <div className="space-y-0.5">
-                          <p className="text-sm font-bold text-emerald-950 break-all">
+                          <p className="text-sm font-bold text-[#3D1212] break-all">
                             {manuscriptFile.name}
                           </p>
-                          <p className="text-xs text-stone-500 tabular-nums">
+                          <p className="text-xs text-[#6B503B] tabular-nums">
                             {(manuscriptFile.size / (1024 * 1024)).toFixed(2)} MB · পরিবর্তন করতে ক্লিক করুন
                           </p>
                         </div>
                       ) : (
                         <div className="space-y-0.5">
-                          <p className="text-sm font-semibold text-stone-800">
+                          <p className="text-sm font-semibold text-[#3D1212]">
                             ডিভাইস থেকে আপনার পাণ্ডুলিপির MS Word বা PDF ফাইল (.doc / .docx / .pdf) নির্বাচন করুন
                           </p>
-                          <p className="text-xs text-stone-500">
+                          <p className="text-xs text-[#6B503B]">
                             সর্বোচ্চ ফাইল সাইজ: 10MB · গ্রহণযোগ্য ফরম্যাট: .doc, .docx, .pdf
                           </p>
                         </div>
@@ -1131,14 +1336,14 @@ export default function AuthorSupportClient() {
                     </label>
 
                     {fileError && (
-                      <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                      <p className="text-xs font-medium text-red-700 flex items-center gap-1.5">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>{fileError}</span>
                       </p>
                     )}
 
                     {uploadError && (
-                      <div className="rounded-2xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-700 flex items-start gap-2">
+                      <div className="rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-700 flex items-start gap-2">
                         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                         <span>{uploadError}</span>
                       </div>
@@ -1148,9 +1353,9 @@ export default function AuthorSupportClient() {
                   <button
                     type="submit"
                     disabled={!manuscriptFile || uploadingManuscript}
-                    className="w-full py-3.5 px-6 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full py-3.5 px-6 rounded-xl bg-[#5A1313] hover:bg-[#420C0C] text-[#FAF6F0] font-bold text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[48px]"
                   >
-                    <UploadCloud className="w-4 h-4 text-amber-300 shrink-0" />
+                    <UploadCloud className="w-4 h-4 text-[#E5B85B] shrink-0" />
                     <span>
                       {uploadingManuscript
                         ? 'পাণ্ডুলিপি আপলোড হচ্ছে...'
@@ -1162,58 +1367,67 @@ export default function AuthorSupportClient() {
             </section>
           ) : (
             /* STEP 2B: FINAL CONFIRMATION RECEIPT SCREEN (Shown after manuscript upload completes) */
-            <section className="max-w-2xl mx-auto bg-white rounded-3xl border border-emerald-200 shadow-xl overflow-hidden">
-              <div className="bg-gradient-to-r from-emerald-900 to-emerald-800 px-6 py-7 text-center text-white space-y-2">
-                <div className="w-16 h-16 rounded-full bg-white/15 border border-amber-300/60 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-9 h-9 text-amber-300" />
+            <section className="max-w-2xl mx-auto bg-[#FFFDF9] rounded-2xl border border-[#D8C3A5] shadow-[0_14px_40px_rgba(43,8,8,0.10)] overflow-hidden">
+              <div className="bg-gradient-to-r from-[#4A0E0E] to-[#340A0A] px-6 py-7 text-center text-[#FAF6F0] space-y-2 border-b border-[#D4A34D]/40">
+                <div className="w-16 h-16 rounded-full bg-white/10 border border-[#E5B85B]/70 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-9 h-9 text-[#E5B85B]" />
                 </div>
                 <h2 className="text-2xl font-bold font-serif-bn">
                   আপনার পাণ্ডুলিপি সফলভাবে জমা হয়েছে!
                 </h2>
-                <p className="text-xs sm:text-sm text-emerald-100">
-                  হিজিবিজি পাবলিশার্স Author Launch & Support Program — অফিসিয়াল কনফার্মেশন রসিদ
+                <p className="text-xs sm:text-sm text-[#F1DEC0]/90">
+                  হিজিবিজি পাবলিশার Author Launch &amp; Support Program — অফিসিয়াল কনফার্মেশন রসিদ
                 </p>
               </div>
 
               <div className="p-6 sm:p-8 space-y-6">
                 {/* Primary IDs */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200 p-4">
-                    <p className="text-xs font-semibold text-emerald-800">Submission ID</p>
-                    <p className="text-lg font-bold font-mono text-emerald-950 mt-1 tabular-nums">
+                  <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4">
+                    <p className="text-xs font-semibold text-[#5A1313]">Submission ID</p>
+                    <p className="text-lg font-bold font-mono text-[#2B0808] mt-1 tabular-nums">
                       {receipt.submission_code}
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-4">
-                    <p className="text-xs font-semibold text-amber-900">Transaction ID</p>
-                    <p className="text-sm sm:text-base font-bold font-mono text-stone-900 mt-1 break-all tabular-nums">
+                  <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4">
+                    <p className="text-xs font-semibold text-[#7A5423]">Transaction ID</p>
+                    <p className="text-sm sm:text-base font-bold font-mono text-[#2B1512] mt-1 break-all tabular-nums">
                       {receipt.transaction_id || 'VERIFIED'}
                     </p>
                   </div>
                 </div>
 
                 {/* Details summary */}
-                <div className="rounded-2xl border border-stone-200 divide-y divide-stone-100 text-sm">
+                <div className="rounded-xl border border-[#E5D5BC] divide-y divide-[#EFE3D0] text-sm bg-white">
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">লেখকের নাম</span>
-                    <span className="font-semibold text-stone-900 text-right">
+                    <span className="text-[#6B503B]">লেখকের নাম</span>
+                    <span className="font-semibold text-[#2B1512] text-right">
                       {receipt.author_name}
                     </span>
                   </div>
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">পাণ্ডুলিপির শিরোনাম</span>
-                    <span className="font-semibold font-serif-bn text-stone-900 text-right">
+                    <span className="text-[#6B503B]">পাণ্ডুলিপির শিরোনাম</span>
+                    <span className="font-semibold font-serif-bn text-[#2B1512] text-right">
                       {receipt.manuscript_title}
                     </span>
                   </div>
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">বিভাগ</span>
-                    <span className="font-semibold text-stone-900 text-right">
+                    <span className="text-[#6B503B]">বিভাগ</span>
+                    <span className="font-semibold text-[#2B1512] text-right">
                       {receipt.genre}
                     </span>
                   </div>
+                  {receipt.publishing_model && (
+                    <div className="px-4 py-3 flex justify-between gap-4">
+                      <span className="text-[#6B503B]">প্রকাশনা মডেল</span>
+                      <span className="font-semibold text-[#5A1313] text-right">
+                        {PUBLISHING_MODELS.find((m) => m.value === receipt.publishing_model)
+                          ?.shortLabel || receipt.publishing_model}
+                      </span>
+                    </div>
+                  )}
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">আপলোডকৃত ফাইল</span>
+                    <span className="text-[#6B503B]">আপলোডকৃত ফাইল</span>
                     <span className="font-semibold text-emerald-800 text-right inline-flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 shrink-0" />
                       <span className="break-all">
@@ -1222,26 +1436,36 @@ export default function AuthorSupportClient() {
                     </span>
                   </div>
                   <div className="px-4 py-3 flex justify-between gap-4">
-                    <span className="text-stone-500">পরিশোধিত মূল্যায়ন ফি</span>
-                    <span className="font-bold text-emerald-800 tabular-nums">₹৫০০ (Paid)</span>
+                    <span className="text-[#6B503B]">পরিশোধিত প্যাকেজ / মূল্যায়ন ফি</span>
+                    <span className="font-bold text-emerald-800 tabular-nums">
+                      {(() => {
+                        const paidAmt = getRecordAmount(receipt);
+                        return paidAmt ? `${formatINR(paidAmt)} (Paid)` : 'Paid';
+                      })()}
+                    </span>
                   </div>
                 </div>
 
                 {/* Originality & Copyright Declaration Confirmation Note */}
-                <div className="rounded-2xl bg-emerald-50/90 border border-emerald-200 px-4 py-3.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-emerald-900">
+                <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 px-4 py-3.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-emerald-900">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                   <span>মৌলিকত্ব ও কপিরাইট ঘোষণাপত্র গৃহীত হয়েছে</span>
                 </div>
 
                 {/* 90-Day Promotion & Refund Guarantee Box */}
-                <div className="rounded-2xl bg-gradient-to-br from-amber-50 to-emerald-50/60 border border-amber-200 p-4 sm:p-5 flex items-start gap-3">
-                  <CalendarClock className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" />
-                  <div className="space-y-1 text-xs sm:text-sm text-stone-700 leading-relaxed">
-                    <p className="font-bold text-emerald-950">
+                <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4 sm:p-5 flex items-start gap-3">
+                  <CalendarClock className="w-5 h-5 text-[#5A1313] shrink-0 mt-0.5" />
+                  <div className="space-y-1 text-xs sm:text-sm text-[#4B3626] leading-relaxed">
+                    <p className="font-bold text-[#3D1212]">
                       ৯০ দিনের অনলাইন প্রমোশন শুরু ও ১০০% রিফান্ড গ্যারান্টি
                     </p>
                     <p>
-                      আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে। মূল্যায়নের পর কোনো কারণে যদি ৯০ দিনের মধ্যে আপনার বইয়ের অনলাইন প্রমোশন শুরু করা না হয়, তবে আপনার পরিশোধিত ₹৫০০ সম্পূর্ণ ফেরত দেওয়া হবে।
+                      {(() => {
+                        const paidAmt = getRecordAmount(receipt);
+                        return paidAmt
+                          ? `আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে। মূল্যায়নের পর কোনো কারণে যদি ৯০ দিনের মধ্যে আপনার বইয়ের কাজ/প্রমোশন শুরু করা না হয়, তবে নির্বাচিত মডেলের শর্তাবলি অনুযায়ী আপনার পরিশোধিত ${formatINR(paidAmt)} সম্পূর্ণ ফেরত বা অ্যাডজাস্ট করা হবে।`
+                          : 'আপনার পাণ্ডুলিপি আমাদের সম্পাদকমণ্ডলীর কাছে পৌঁছে গেছে। মূল্যায়নের পর কোনো কারণে যদি ৯০ দিনের মধ্যে আপনার বইয়ের কাজ/প্রমোশন শুরু করা না হয়, তবে নির্বাচিত মডেলের শর্তাবলি অনুযায়ী আপনার পরিশোধিত ফি সম্পূর্ণ ফেরত বা অ্যাডজাস্ট করা হবে।';
+                      })()}
                     </p>
                   </div>
                 </div>
@@ -1251,14 +1475,14 @@ export default function AuthorSupportClient() {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="flex-1 py-3 px-4 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                    className="flex-1 py-3 px-4 rounded-xl bg-[#2B1512] hover:bg-[#1E0E0C] text-[#FAF6F0] font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
                     <span>রসিদ প্রিন্ট / সেভ করুন</span>
                   </button>
                   <Link
                     href="/"
-                    className="flex-1 py-3 px-4 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-sm transition flex items-center justify-center gap-2"
+                    className="flex-1 py-3 px-4 rounded-xl bg-[#5A1313] hover:bg-[#420C0C] text-[#FAF6F0] font-semibold text-sm transition flex items-center justify-center gap-2"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>হোমপেজে ফিরে যান</span>
@@ -1268,51 +1492,95 @@ export default function AuthorSupportClient() {
             </section>
           )
         ) : (
-          <>
-            {/* 1. TOP PROGRAM TERMS SECTION (6 Clean Cards) */}
-            <section className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-                <div className="max-w-3xl">
-                  <h2 className="text-xl sm:text-2xl font-bold font-serif-bn text-stone-900">
-                    Author Launch & Support Program-এর ৬টি মূল নিয়মাবলী
-                  </h2>
-                  <p className="text-xs sm:text-sm text-stone-600 mt-1 leading-relaxed">
-                    আমাদের মূল্যায়নের উদ্দেশ্য কোনো লেখাকে &apos;যোগ্য&apos; বা &apos;অযোগ্য&apos; বলে বিচার করা নয়; বরং আপনার পাণ্ডুলিপিটিকে আরও পাঠযোগ্য করে তুলে সঠিক পাঠকের কাছে পৌঁছে দেওয়া।
-                  </p>
-                </div>
-                <span className="text-xs font-semibold text-emerald-800 tabular-nums shrink-0">
-                  এককালীন মূল্যায়ন ফি: ₹৫০০
-                </span>
+          <div className="space-y-14 sm:space-y-16">
+            {/* 3. THREE PUBLICATION MODEL CARDS (Stamp Emblem Grid) */}
+            <section id="publication-models" className="space-y-8">
+              <div className="text-center max-w-2xl mx-auto space-y-2.5">
+                <p className="text-xs sm:text-sm font-semibold text-[#7A5423] tracking-wide">
+                  ২০২৭ প্রকাশনা মডেলসমূহ
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-bold font-serif-bn text-[#4A0E0E] [text-wrap:balance]">
+                  আপনার লেখার উপযোগী পথটি বেছে নিন
+                </h2>
+                <p className="text-sm sm:text-base text-[#5C4433] leading-relaxed">
+                  ৩টি অভিনব প্রকাশনা মডেল। যেকোনো বাজেটে, যেকোনো গতিতে। সহজ প্রকাশ, ন্যায্য রয়্যালটি ও লেখকের পূর্ণ সম্মান।
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                {programTermsCards.map((card) => {
-                  const IconComp = card.icon;
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-7 items-stretch">
+                {PUBLISHING_MODELS.map((model) => {
+                  const isSelected = selectedModel === model.value;
                   return (
                     <article
-                      key={card.num}
-                      className="bg-white rounded-3xl border border-stone-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between space-y-4 hover:border-amber-300 hover:shadow-md transition"
+                      key={model.value}
+                      className={`group flex flex-col justify-between bg-[#FFFDF9] rounded-2xl border p-6 transition-all duration-200 ${
+                        isSelected
+                          ? 'border-[#5A1313] ring-2 ring-[#D4A34D]/60 shadow-[0_14px_34px_rgba(74,14,14,0.14)]'
+                          : 'border-[#D8C3A5] shadow-[0_8px_26px_rgba(43,8,8,0.06)] hover:border-[#B8925A] hover:shadow-[0_14px_34px_rgba(74,14,14,0.10)]'
+                      }`}
                     >
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 flex items-center justify-center">
-                            <IconComp className="w-5 h-5" />
+                      <div className="space-y-5">
+                        {/* Vintage Stamp Illustration Slot */}
+                        <div className="mx-auto w-full max-w-[240px] rounded-xl bg-[#F4EAD8] p-2.5 border border-dashed border-[#BFA482] shadow-inner">
+                          <div className="relative aspect-[431/398] w-full overflow-hidden rounded-lg bg-[#F7F0E2] border border-[#C7B08E]">
+                            <Image
+                              src={model.stampImage}
+                              alt={model.stampAlt}
+                              fill
+                              sizes="(max-width: 768px) 260px, 240px"
+                              className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                              referrerPolicy="no-referrer"
+                            />
                           </div>
-                          <span className="text-xs font-bold font-mono text-amber-800/80 tabular-nums">
-                            {card.num}
-                          </span>
                         </div>
-                        <div>
-                          <h3 className="text-base sm:text-lg font-bold font-serif-bn text-stone-900 leading-snug">
-                            {card.title}
+
+                        {/* Bengali Title & Tagline */}
+                        <div className="text-center space-y-1">
+                          <h3 className="text-2xl font-bold font-serif-bn text-[#4A0E0E]">
+                            {model.shortLabel}{' '}
+                            <span className="text-sm font-sans font-semibold text-[#7A5423]">
+                              ({model.englishLabel})
+                            </span>
                           </h3>
-                          <p className="text-[11px] font-medium text-emerald-800/80 mt-0.5">
-                            {card.subtitle}
+                          <p className="text-sm font-medium text-[#6B4A21]">
+                            {model.tagline}
                           </p>
                         </div>
-                        <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                          {card.desc}
-                        </p>
+
+                        {/* Hairline Antique Gold Divider */}
+                        <div className="flex items-center justify-center gap-2.5" aria-hidden="true">
+                          <span className="h-px flex-1 bg-[#E5D5BC]" />
+                          <span className="w-1.5 h-1.5 rotate-45 bg-[#D4A34D]" />
+                          <span className="h-px flex-1 bg-[#E5D5BC]" />
+                        </div>
+
+                        {/* Concise Bullet Details */}
+                        <ul className="space-y-2.5 text-sm text-[#3E271E]">
+                          {model.bullets.map((item) => (
+                            <li key={item} className="flex items-start gap-2.5 leading-snug">
+                              <CheckCircle2 className="w-4 h-4 text-[#8C6126] shrink-0 mt-0.5" />
+                              <span className="tabular-nums">{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Maroon CTA Button — selects model & smoothly scrolls to form */}
+                      <div className="pt-6 mt-auto">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectModelAndScroll(model.value)}
+                          className={`w-full py-3 px-5 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer min-h-[46px] ${
+                            isSelected
+                              ? 'bg-[#3A0A0A] text-[#E5B85B] border border-[#D4A34D]/60 shadow-md'
+                              : 'bg-[#5A1313] hover:bg-[#420C0C] text-[#FAF6F0] shadow-xs'
+                          }`}
+                        >
+                          <span>
+                            {isSelected ? 'নির্বাচিত — ফর্মে যান' : 'পাণ্ডুলিপি জমা দিন'}
+                          </span>
+                          <ArrowDown className="w-4 h-4 shrink-0 text-[#E5B85B]" />
+                        </button>
                       </div>
                     </article>
                   );
@@ -1322,16 +1590,24 @@ export default function AuthorSupportClient() {
 
             {/* PENDING CASHFREE SESSION VERIFICATION BANNER */}
             {pendingSession && (
-              <section className="max-w-3xl mx-auto bg-white rounded-3xl border-2 border-emerald-700 shadow-lg p-6 sm:p-8 space-y-5">
+              <section className="max-w-3xl mx-auto bg-[#FFFDF9] rounded-2xl border-2 border-[#5A1313] shadow-[0_14px_38px_rgba(74,14,14,0.14)] p-6 sm:p-8 space-y-5">
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
-                    <p className="text-xs font-bold text-emerald-800 uppercase tracking-wide">
-                      পেমেন্ট সেশন তৈরি হয়েছে (₹৫০০)
+                    <p className="text-xs font-bold text-[#7A5423] tracking-wide tabular-nums">
+                      {(() => {
+                        const pendingAmt = getRecordAmount(pendingSession.record);
+                        return pendingAmt
+                          ? `পেমেন্ট সেশন তৈরি হয়েছে (${formatINR(pendingAmt)})`
+                          : 'পেমেন্ট সেশন তৈরি হয়েছে';
+                      })()}
                     </p>
-                    <h3 className="text-xl font-bold font-serif-bn text-stone-900">
-                      Submission ID: <span className="font-mono text-emerald-900">{pendingSession.record.submission_code}</span>
+                    <h3 className="text-xl font-bold font-serif-bn text-[#3D1212]">
+                      Submission ID:{' '}
+                      <span className="font-mono text-[#5A1313] tabular-nums">
+                        {pendingSession.record.submission_code}
+                      </span>
                     </h3>
-                    <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-[#5C4433] leading-relaxed">
                       আপনার আবেদন <strong>&ldquo;{pendingSession.record.manuscript_title}&rdquo;</strong> নিবন্ধিত হয়েছে (Status: Pending)। ক্যাশফ্রি পেমেন্ট সম্পন্ন হলে পাণ্ডুলিপি আপলোড স্ক্রিন স্বয়ংক্রিয়ভাবে খুলে যাবে। যদি UPI QR দিয়ে পেমেন্ট করার পর পপ-আপ বন্ধ হয়ে গিয়ে থাকে, তবে নিচের বাটনে ক্লিক করুন।
                     </p>
                   </div>
@@ -1339,14 +1615,14 @@ export default function AuthorSupportClient() {
                     type="button"
                     onClick={() => setPendingSession(null)}
                     aria-label="বন্ধ করুন"
-                    className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                    className="p-1.5 rounded-lg text-[#8C705B] hover:text-[#3D1212] hover:bg-[#F4EAD8] cursor-pointer"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
                 {formError && (
-                  <div className="rounded-2xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-700 flex items-start gap-2">
+                  <div className="rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-700 flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{formError}</span>
                   </div>
@@ -1357,7 +1633,7 @@ export default function AuthorSupportClient() {
                     type="button"
                     disabled={confirmingPaid}
                     onClick={handleReopenCashfreeModal}
-                    className="py-3 px-4 rounded-2xl border border-emerald-800/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="py-3 px-4 rounded-xl border border-[#BFA482] bg-[#FAF3E6] hover:bg-[#F1E4CD] text-[#3D1212] font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     <ExternalLink className="w-4 h-4" />
                     <span>ক্যাশফ্রি পেমেন্ট পপ-আপ পুনরায় খুলুন</span>
@@ -1366,9 +1642,9 @@ export default function AuthorSupportClient() {
                     type="button"
                     disabled={confirmingPaid}
                     onClick={handleConfirmPaymentComplete}
-                    className="py-3 px-4 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="py-3 px-4 rounded-xl bg-[#5A1313] hover:bg-[#420C0C] text-[#FAF6F0] font-bold text-sm transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
-                    <CheckCircle2 className="w-4 h-4 text-amber-300" />
+                    <CheckCircle2 className="w-4 h-4 text-[#E5B85B]" />
                     <span>
                       {confirmingPaid
                         ? 'যাচাই হচ্ছে...'
@@ -1379,37 +1655,42 @@ export default function AuthorSupportClient() {
               </section>
             )}
 
-            {/* 2. STEP 1: DETAILS & PAYMENT FORM (Manuscript upload happens in Step 2 after payment) */}
-            <section className="max-w-3xl mx-auto bg-white rounded-3xl border border-stone-200/90 shadow-md overflow-hidden">
-              <div className="px-6 py-5 sm:px-8 sm:py-6 border-b border-stone-100 bg-gradient-to-r from-emerald-50/70 via-amber-50/50 to-white">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 mb-1">
-                  ধাপ ১ / ২ · লেখক ও পাণ্ডুলিপির তথ্য এবং ₹৫০০ মূল্যায়ন ফি
+            {/* 4. MANUSCRIPT SUBMISSION FORM SECTION */}
+            <section
+              id="submission-form-section"
+              className="max-w-3xl mx-auto scroll-mt-24 bg-[#FFFDF9] rounded-2xl border border-[#D8C3A5] shadow-[0_14px_40px_rgba(43,8,8,0.09)] overflow-hidden"
+            >
+              <div className="px-6 py-6 sm:px-8 sm:py-7 border-b border-[#D4A34D]/35 bg-gradient-to-r from-[#4A0E0E] via-[#3F0B0B] to-[#320808] text-[#FAF6F0]">
+                <p className="text-xs font-semibold text-[#E5B85B] tracking-wide mb-1 tabular-nums">
+                  {formattedAmount
+                    ? `ধাপ ১ / ২ · লেখক ও পাণ্ডুলিপির তথ্য এবং ${formattedAmount} পেমেন্ট`
+                    : 'ধাপ ১ / ২ · লেখক ও পাণ্ডুলিপির তথ্য এবং প্রযোজ্য ফি'}
                 </p>
-                <h2 className="text-xl sm:text-2xl font-bold font-serif-bn text-stone-900">
+                <h2 className="text-xl sm:text-2xl font-bold font-serif-bn">
                   পাণ্ডুলিপি জমা দেওয়ার আবেদন ফর্ম
                 </h2>
-                <p className="text-xs sm:text-sm text-stone-600 mt-1">
-                  প্রথমে আপনার তথ্য দিয়ে ₹৫০০ মূল্যায়ন ফি পরিশোধ করুন; সফল পেমেন্টের পরপরই পরবর্তী ধাপে আপনার MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করতে পারবেন।
+                <p className="text-xs sm:text-sm text-[#F1DEC0]/90 mt-1.5 leading-relaxed">
+                  প্রথমে আপনার পছন্দের প্রকাশনা মডেল ও তথ্য দিয়ে প্রযোজ্য ফি পরিশোধ করুন; সফল পেমেন্টের পরপরই পরবর্তী ধাপে আপনার MS Word বা PDF ফাইল (.doc / .docx / .pdf) আপলোড করতে পারবেন।
                 </p>
               </div>
 
               <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-5">
                 {formError && !pendingSession && (
-                  <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs sm:text-sm text-red-700 flex items-start gap-2.5">
+                  <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-xs sm:text-sm text-red-700 flex items-start gap-2.5">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{formError}</span>
                   </div>
                 )}
 
                 {statusMessage && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-xs sm:text-sm text-emerald-900 flex items-center gap-3">
-                    <div className="w-4 h-4 border-2 border-emerald-800 border-t-transparent rounded-full animate-spin shrink-0" />
+                  <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4 text-xs sm:text-sm text-[#3D1212] flex items-center gap-3">
+                    <div className="w-4 h-4 border-2 border-[#5A1313] border-t-transparent rounded-full animate-spin shrink-0" />
                     <span className="font-medium">{statusMessage}</span>
                   </div>
                 )}
 
                 {/* Mandatory Terms & Agreement Consent Checkbox (Top of Form) */}
-                <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-4 sm:p-5">
+                <div className="rounded-xl bg-[#FBF3E4] border border-[#D8C3A5] p-4 sm:p-5">
                   <div className="flex items-start gap-3">
                     <input
                       id="terms-agreement-checkbox"
@@ -1420,11 +1701,11 @@ export default function AuthorSupportClient() {
                         setTermsAgreed(e.target.checked);
                         if (formError) setFormError(null);
                       }}
-                      className="mt-1 w-4 h-4 rounded border-stone-400 text-emerald-800 accent-emerald-800 focus:ring-emerald-700 cursor-pointer shrink-0"
+                      className="mt-1 w-4 h-4 rounded border-[#A68A64] text-[#5A1313] accent-[#5A1313] focus:ring-[#5A1313] cursor-pointer shrink-0"
                     />
                     <label
                       htmlFor="terms-agreement-checkbox"
-                      className="text-xs sm:text-sm font-medium text-stone-800 leading-relaxed cursor-pointer"
+                      className="text-xs sm:text-sm font-medium text-[#3D2618] leading-relaxed cursor-pointer"
                     >
                       আমি পাণ্ডুলিপি সাবমিট করার আগে{' '}
                       <a
@@ -1432,26 +1713,26 @@ export default function AuthorSupportClient() {
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="underline font-bold text-emerald-900 hover:text-emerald-700 transition"
+                        className="underline font-bold text-[#5A1313] hover:text-[#3A0A0A] transition"
                       >
-                        নিয়মাবলি ও শর্তাবলি (Terms &amp; Guidelines)
+                        নিয়মাবলি ও শর্তাবলি (Terms &amp; Guidelines)
                       </a>{' '}
-                      ভালোভাবে পড়েছি এবং বুঝেছি। আমার কোনো প্রশ্ন থাকলে নিচের WhatsApp বাটনে ক্লিক করে FAQ গ্রুপে জেনে নেবো।
+                      ভালোভাবে পড়েছি এবং বুঝেছি। আমার কোনো প্রশ্ন থাকলে নিচের WhatsApp বাটনে ক্লিক করে FAQ গ্রুপে জেনে নেবো।
                     </label>
                   </div>
                 </div>
 
-                {/* Publishing Model Dropdown (Required First Field) */}
+                {/* Publishing Model Dropdown (Synced with Cards Above) */}
                 <div className="space-y-2.5">
                   <div>
                     <label
                       htmlFor="publishing-model-select"
-                      className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5"
+                      className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5"
                     >
                       প্রকাশনা মডেল নির্বাচন করুন *
                     </label>
                     <div className="relative">
-                      <BookOpenCheck className="w-4 h-4 text-emerald-700 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <BookOpenCheck className="w-4 h-4 text-[#5A1313] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <select
                         id="publishing-model-select"
                         required
@@ -1460,7 +1741,7 @@ export default function AuthorSupportClient() {
                           setSelectedModel(e.target.value);
                           if (formError) setFormError(null);
                         }}
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white cursor-pointer"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] cursor-pointer"
                       >
                         <option value="">-- একটি মডেল বেছে নিন --</option>
                         {PUBLISHING_MODELS.map((model) => (
@@ -1476,39 +1757,216 @@ export default function AuthorSupportClient() {
                     const activeModel = PUBLISHING_MODELS.find((m) => m.value === selectedModel);
                     if (!activeModel) return null;
                     return (
-                      <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-950 leading-relaxed">
-                        <span className="font-bold">{activeModel.shortLabel}:</span>{' '}
+                      <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] px-3.5 py-2.5 text-xs sm:text-sm text-[#3D1212] leading-relaxed">
+                        <span className="font-bold text-[#5A1313]">{activeModel.shortLabel}:</span>{' '}
                         {activeModel.description}
                       </div>
                     );
                   })()}
+
+                  {/* Dynamic Model-Based Pricing Controls */}
+                  {selectedModel === 'Ankur' && (
+                    <div className="rounded-xl bg-white border border-[#D4A34D]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                      <div className="text-xs sm:text-sm text-[#3D1212]">
+                        <span className="font-bold text-[#5A1313]">অনবোর্ডিং ও মূল্যায়ন ফি</span>
+                        <p className="text-[11px] sm:text-xs text-[#6B503B] mt-0.5">
+                          এককালীন নির্ধারিত ফি (অঙ্কুর মডেল)
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-[#FAF3E6] border border-[#D8C3A5] px-3.5 py-1.5 text-sm sm:text-base font-bold text-[#5A1313] tabular-nums">
+                        {formatINR(ANKUR_FEE)}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedModel === 'Agrodut' && (
+                    <div className="rounded-xl bg-white border border-[#D4A34D]/60 p-4 space-y-3 shadow-2xs">
+                      <div>
+                        <label
+                          htmlFor="agrodut-page-count"
+                          className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5"
+                        >
+                          আনুমানিক পৃষ্ঠা সংখ্যা (Estimated Page Count) *
+                        </label>
+                        <input
+                          id="agrodut-page-count"
+                          required
+                          type="number"
+                          inputMode="numeric"
+                          min={AGRODUT_MIN_PAGES}
+                          step={1}
+                          value={agrodutPages}
+                          onChange={(e) => {
+                            setAgrodutPages(e.target.value);
+                            if (formError) setFormError(null);
+                          }}
+                          placeholder="যেমন: 64"
+                          className="w-full border border-[#D4C0A1] rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] tabular-nums"
+                        />
+                        {agrodutPages !== '' && validAgrodutPages === 0 ? (
+                          <p className="text-xs font-medium text-red-700 mt-1.5 flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>ন্যূনতম {AGRODUT_MIN_PAGES} পৃষ্ঠা দিতে হবে।</span>
+                          </p>
+                        ) : (
+                          <p className="text-[11px] sm:text-xs text-[#6B503B] mt-1">
+                            ন্যূনতম {AGRODUT_MIN_PAGES} পৃষ্ঠা · প্রতি পাতা ₹৫০ (কভার, প্রুফ, DTP ও ISBN সহ)
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-lg bg-[#FAF3E6] border border-[#D8C3A5] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#5A1313] flex items-center justify-between gap-2 flex-wrap tabular-nums">
+                        <span>
+                          মোট প্যাকেজ মূল্য:{' '}
+                          {validAgrodutPages > 0 ? formatINR(calculatedAmount) : '₹0'}{' '}
+                          <span className="font-semibold text-[#6B503B]">
+                            (প্রতি পাতা ₹৫০ হিসেবে)
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedModel === 'Sohojatri' && (
+                    <div className="rounded-xl bg-white border border-[#D4A34D]/60 p-4 space-y-3.5 shadow-2xs">
+                      <div className="space-y-2">
+                        <p className="text-xs sm:text-sm font-semibold text-[#3D1212]">
+                          লেখার ধরন নির্বাচন করুন *
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <label
+                            className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer transition ${
+                              sohojatriType === 'poem'
+                                ? 'border-[#5A1313] bg-[#FAF3E6] text-[#3D1212] font-semibold'
+                                : 'border-[#D4C0A1] bg-white text-[#5C4433] hover:bg-[#FAF6F0]'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="sohojatri_type"
+                              value="poem"
+                              checked={sohojatriType === 'poem'}
+                              onChange={() => {
+                                setSohojatriType('poem');
+                                if (formError) setFormError(null);
+                              }}
+                              className="accent-[#5A1313] cursor-pointer shrink-0"
+                            />
+                            <span>কবিতা (₹৫০ প্রতি কবিতা)</span>
+                          </label>
+
+                          <label
+                            className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer transition ${
+                              sohojatriType === 'prose'
+                                ? 'border-[#5A1313] bg-[#FAF3E6] text-[#3D1212] font-semibold'
+                                : 'border-[#D4C0A1] bg-white text-[#5C4433] hover:bg-[#FAF6F0]'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="sohojatri_type"
+                              value="prose"
+                              checked={sohojatriType === 'prose'}
+                              onChange={() => {
+                                setSohojatriType('prose');
+                                if (formError) setFormError(null);
+                              }}
+                              className="accent-[#5A1313] cursor-pointer shrink-0"
+                            />
+                            <span>গল্প / প্রবন্ধ / অন্যান্য (₹৩০০ প্রতি ১,৫০০ শব্দ)</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {sohojatriType === 'poem' ? (
+                        <div>
+                          <label
+                            htmlFor="sohojatri-poem-count"
+                            className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5"
+                          >
+                            কবিতার সংখ্যা *
+                          </label>
+                          <input
+                            id="sohojatri-poem-count"
+                            required
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            value={sohojatriPoemCount}
+                            onChange={(e) => {
+                              setSohojatriPoemCount(e.target.value);
+                              if (formError) setFormError(null);
+                            }}
+                            placeholder="যেমন: 2"
+                            className="w-full border border-[#D4C0A1] rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] tabular-nums"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label
+                            htmlFor="sohojatri-prose-slots"
+                            className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5"
+                          >
+                            স্লটের সংখ্যা (প্রতি ১,৫০০ শব্দে ১টি স্লট) *
+                          </label>
+                          <input
+                            id="sohojatri-prose-slots"
+                            required
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            value={sohojatriProseSlots}
+                            onChange={(e) => {
+                              setSohojatriProseSlots(e.target.value);
+                              if (formError) setFormError(null);
+                            }}
+                            placeholder="যেমন: 1"
+                            className="w-full border border-[#D4C0A1] rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      <div className="rounded-lg bg-[#FAF3E6] border border-[#D8C3A5] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#5A1313] flex items-center justify-between gap-2 flex-wrap tabular-nums">
+                        <span>
+                          মোট প্যাকেজ মূল্য: {calculatedAmount > 0 ? formatINR(calculatedAmount) : '₹0'}{' '}
+                          <span className="font-semibold text-[#6B503B]">
+                            {sohojatriType === 'poem'
+                              ? `(${validPoemCount}টি কবিতা × ₹৫০)`
+                              : `(${validProseSlots}টি স্লট × ₹৩০০)`}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Author Name & WhatsApp */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5">
                       লেখকের পুরো নাম (Author Name) *
                     </label>
                     <div className="relative">
-                      <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <User className="w-4 h-4 text-[#8C705B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         required
                         type="text"
                         value={authorName}
                         onChange={(e) => setAuthorName(e.target.value)}
                         placeholder="আপনার সম্পূর্ণ নাম লিখুন"
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] placeholder:text-[#9E8775]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5">
                       হোয়াটসঅ্যাপ নম্বর (10-digit WhatsApp) *
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Phone className="w-4 h-4 text-[#8C705B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         required
                         type="tel"
@@ -1519,7 +1977,7 @@ export default function AuthorSupportClient() {
                           setWhatsapp(e.target.value.replace(/\D/g, '').slice(0, 10))
                         }
                         placeholder="যেমন: 9830123456"
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white tabular-nums"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] placeholder:text-[#9E8775] tabular-nums"
                       />
                     </div>
                   </div>
@@ -1528,35 +1986,35 @@ export default function AuthorSupportClient() {
                 {/* Email & Manuscript Title */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5">
                       ই-মেইল (Email) *
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Mail className="w-4 h-4 text-[#8C705B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         required
                         type="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@example.com"
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] placeholder:text-[#9E8775]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5">
                       পাণ্ডুলিপির শিরোনাম (Manuscript Title) *
                     </label>
                     <div className="relative">
-                      <BookMarked className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <BookMarked className="w-4 h-4 text-[#8C705B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         required
                         type="text"
                         value={manuscriptTitle}
                         onChange={(e) => setManuscriptTitle(e.target.value)}
                         placeholder="পাণ্ডুলিপির নাম লিখুন"
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] placeholder:text-[#9E8775]"
                       />
                     </div>
                   </div>
@@ -1565,15 +2023,15 @@ export default function AuthorSupportClient() {
                 {/* Genre & Approximate Word/Page Count */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5">
                       বিভাগ (Genre) *
                     </label>
                     <div className="relative">
-                      <Layers className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Layers className="w-4 h-4 text-[#8C705B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <select
                         value={genre}
                         onChange={(e) => setGenre(e.target.value)}
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white cursor-pointer"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] cursor-pointer"
                       >
                         {GENRE_OPTIONS.map((opt) => (
                           <option key={opt} value={opt}>
@@ -1585,60 +2043,70 @@ export default function AuthorSupportClient() {
                   </div>
 
                   <div>
-                    <label className="block text-xs sm:text-sm font-semibold text-stone-800 mb-1.5">
+                    <label className="block text-xs sm:text-sm font-semibold text-[#3D1212] mb-1.5">
                       আনুমানিক শব্দ বা পাতার সংখ্যা *
                     </label>
                     <div className="relative">
-                      <Hash className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Hash className="w-4 h-4 text-[#8C705B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         required
                         type="text"
                         value={pageOrWordCount}
                         onChange={(e) => setPageOrWordCount(e.target.value)}
                         placeholder="যেমন: ৩৫,০০০ শব্দ / ১৮০ পাতা"
-                        className="w-full border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white"
+                        className="w-full border border-[#D4C0A1] rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512] placeholder:text-[#9E8775]"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* Mandatory Consent Checkbox (Originality & Indemnity Declaration) */}
-                <div className="rounded-2xl bg-amber-50/70 border border-amber-200/90 p-4 sm:p-5">
+                <div className="rounded-xl bg-[#FAF3E6] border border-[#D8C3A5] p-4 sm:p-5">
                   <label className="flex items-start gap-3 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={consentChecked}
                       onChange={(e) => setConsentChecked(e.target.checked)}
-                      className="mt-1 w-4 h-4 rounded border-stone-400 text-emerald-800 focus:ring-emerald-700 cursor-pointer shrink-0"
+                      className="mt-1 w-4 h-4 rounded border-[#A68A64] text-[#5A1313] accent-[#5A1313] focus:ring-[#5A1313] cursor-pointer shrink-0"
                     />
-                    <span className="text-xs sm:text-sm font-medium text-stone-800 leading-relaxed">
-                      আমি এই মর্মে ঘোষণা করছি যে, জমাকৃত পাণ্ডুলিপিটি সম্পূর্ণভাবে আমার নিজের মৌলিক সৃষ্টি এবং এতে কোনো তৃতীয় পক্ষের কপিরাইট বা আইনি অধিকার লঙ্ঘন করা হয়নি। এই লেখার মৌলিকত্ব বা কপিরাইট সংক্রান্ত ভবিষ্যতে কোনো আইনি জটিলতা বা দাবি উত্থাপিত হলে তার সম্পূর্ণ দায়ভার আমার নিজের থাকবে এবং এর জন্য HIJIBIJI Publisher কোনোভাবেই দায়ী থাকবে না। পাশাপাশি, আমি কর্মসূচির সমস্ত শর্তাবলী পড়েছি এবং এককালীন ₹৫০০ মূল্যায়ন ফি প্রদানে সম্মত।
+                    <span className="text-xs sm:text-sm font-medium text-[#3D2618] leading-relaxed">
+                      আমি এই মর্মে ঘোষণা করছি যে, জমাকৃত পাণ্ডুলিপিটি সম্পূর্ণভাবে আমার নিজের মৌলিক সৃষ্টি এবং এতে কোনো তৃতীয় পক্ষের কপিরাইট বা আইনি অধিকার লঙ্ঘন করা হয়নি। এই লেখার মৌলিকত্ব বা কপিরাইট সংক্রান্ত ভবিষ্যতে কোনো আইনি জটিলতা বা দাবি উত্থাপিত হলে তার সম্পূর্ণ দায়ভার আমার নিজের থাকবে এবং এর জন্য HIJIBIJI Publisher কোনোভাবেই দায়ী থাকবে না। পাশাপাশি, আমি কর্মসূচির সমস্ত শর্তাবলী পড়েছি এবং{' '}
+                      {formattedAmount
+                        ? `নির্বাচিত মডেলের প্রযোজ্য ${formattedAmount} ফি প্রদানে সম্মত।`
+                        : 'নির্বাচিত মডেলের প্রযোজ্য ফি প্রদানে সম্মত।'}
                     </span>
                   </label>
                 </div>
 
-                {/* Submit & Cashfree ₹500 CTA */}
+                {/* Submit & Dynamic Cashfree CTA */}
                 <div className="pt-1 space-y-2.5">
                   <button
                     type="submit"
-                    disabled={!termsAgreed || !consentChecked || submitting}
-                    className="w-full py-3.5 px-6 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={
+                      !termsAgreed ||
+                      !consentChecked ||
+                      submitting ||
+                      (Boolean(selectedModel) && calculatedAmount <= 0)
+                    }
+                    className="w-full py-3.5 px-6 rounded-xl bg-[#5A1313] hover:bg-[#420C0C] text-[#FAF6F0] font-bold text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[50px] tabular-nums"
                   >
-                    <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                    <Lock className="w-4 h-4 text-[#E5B85B] shrink-0" />
                     <span>
                       {submitting
                         ? 'প্রক্রিয়াকরণ হচ্ছে...'
-                        : '₹৫০০ মূল্যায়ন ফি পরিশোধ করুন (পরবর্তী ধাপে পাণ্ডুলিপি আপলোড)'}
+                        : calculatedAmount > 0
+                          ? `${formattedAmount} পেমেন্ট করে জমা দিন`
+                          : 'প্রকাশনা মডেল নির্বাচন করে পেমেন্ট করুন'}
                     </span>
                   </button>
-                  <p className="text-[11px] text-center text-stone-500">
+                  <p className="text-[11px] text-center text-[#6B503B]">
                     ১০০% সুরক্ষিত ক্যাশফ্রি (Cashfree) পেমেন্ট গেটওয়ে · UPI / কার্ড / নেট ব্যাংকিং
                   </p>
                 </div>
               </form>
 
               {/* Already Paid? Manuscript Upload Recovery Section */}
-              <div className="px-6 py-4 sm:px-8 border-t border-stone-100 bg-stone-50/70 space-y-3">
+              <div className="px-6 py-4 sm:px-8 border-t border-[#E5D5BC] bg-[#FAF3E6]/70 space-y-3">
                 <div className="text-center">
                   <button
                     type="button"
@@ -1646,7 +2114,7 @@ export default function AuthorSupportClient() {
                       setShowRecoveryBox((prev) => !prev);
                       setRecoveryError(null);
                     }}
-                    className="text-xs sm:text-sm font-semibold text-emerald-800 hover:text-emerald-950 underline underline-offset-4 cursor-pointer transition"
+                    className="text-xs sm:text-sm font-semibold text-[#5A1313] hover:text-[#3A0A0A] underline underline-offset-4 cursor-pointer transition"
                   >
                     ইতিমধ্যে পেমেন্ট করেছেন কিন্তু ফাইল আপলোড বাকি আছে? এখানে ক্লিক করুন
                   </button>
@@ -1655,14 +2123,14 @@ export default function AuthorSupportClient() {
                 {showRecoveryBox && (
                   <form
                     onSubmit={handleRecoveryLookup}
-                    className="rounded-2xl bg-white border border-emerald-200 p-4 sm:p-5 space-y-3 shadow-2xs"
+                    className="rounded-xl bg-[#FFFDF9] border border-[#D8C3A5] p-4 sm:p-5 space-y-3 shadow-2xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-xs sm:text-sm font-bold text-stone-900">
+                        <p className="text-xs sm:text-sm font-bold text-[#3D1212]">
                           পরিশোধিত আবেদন খুঁজে পাণ্ডুলিপি আপলোড করুন
                         </p>
-                        <p className="text-[11px] sm:text-xs text-stone-500 mt-0.5">
+                        <p className="text-[11px] sm:text-xs text-[#6B503B] mt-0.5">
                           আপনার Submission ID (যেমন: HJB-ASP-XXXX) অথবা ১০ সংখ্যার WhatsApp নম্বর দিন
                         </p>
                       </div>
@@ -1673,7 +2141,7 @@ export default function AuthorSupportClient() {
                           setRecoveryError(null);
                         }}
                         aria-label="বন্ধ করুন"
-                        className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                        className="p-1 rounded-lg text-[#8C705B] hover:text-[#3D1212] hover:bg-[#F4EAD8] cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1681,7 +2149,7 @@ export default function AuthorSupportClient() {
 
                     <div className="flex flex-col sm:flex-row gap-2">
                       <div className="relative flex-1">
-                        <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-[#8C705B] absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={recoveryQuery}
@@ -1691,20 +2159,20 @@ export default function AuthorSupportClient() {
                           }}
                           placeholder="HJB-ASP-1234 অথবা 9830123456"
                           disabled={recoveryLoading}
-                          className="w-full border border-stone-300 rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 bg-white"
+                          className="w-full border border-[#D4C0A1] rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm outline-none focus:border-[#5A1313] focus:ring-2 focus:ring-[#D4A34D]/25 bg-white text-[#2B1512]"
                         />
                       </div>
                       <button
                         type="submit"
                         disabled={recoveryLoading || !recoveryQuery.trim()}
-                        className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                        className="px-5 py-2.5 rounded-xl bg-[#5A1313] hover:bg-[#420C0C] text-[#FAF6F0] font-semibold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
                       >
                         {recoveryLoading ? 'খোঁজা হচ্ছে...' : 'আপলোড স্ক্রিন খুলুন'}
                       </button>
                     </div>
 
                     {recoveryError && (
-                      <p className="text-xs font-medium text-red-600 flex items-start gap-1.5">
+                      <p className="text-xs font-medium text-red-700 flex items-start gap-1.5">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         <span>{recoveryError}</span>
                       </p>
@@ -1713,7 +2181,7 @@ export default function AuthorSupportClient() {
                 )}
               </div>
             </section>
-          </>
+          </div>
         )}
       </main>
 
